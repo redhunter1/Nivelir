@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Калькулятор нівеліра</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15130f">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="claude:search" content="Калькулятор нівелювання для укладання плит ПАГ-14 і ПАГ-18. Користувач вводить відлік на репері, товщину плити, кількість шарів плит (1–3) і товщину піску та бачить відліки рейки для піску і ґрунту на розрізі шарів. Levelling calculator, slab and sand base.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15130f);--ink:light-dark(#17140f,#f6f1e6);--line:light-dark(#8a8272,#8d8471);--on:light-dark(#17140f,#ffd23c);--onink:light-dark(#fff,#17140f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,Roboto,sans-serif}
+main{max-width:560px;margin:auto;padding:14px 16px 28px}
+h1{font-size:22px;line-height:1.1;margin:0}
+input,button{font:inherit;color:inherit;border:2px solid var(--line);border-radius:10px;background:transparent;min-height:50px}
+input{width:100%;padding:4px 12px;font-weight:700;font-size:22px}
+button{padding:4px 12px;font-weight:600;cursor:pointer}
+button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+label,.lab{display:block;font-weight:600;margin:0 0 5px}
+.top,.row{display:flex;gap:8px;align-items:center}.top{justify-content:space-between;margin-bottom:14px}
+.row>*{flex:1}
+</style></head><body><main>
+<div class="top"><h1>Калькулятор нівеліра</h1><div class="row" role="group" aria-label="Одиниці відліку"><button id="cm">см</button><button id="mm">мм</button></div></div>
+
+<style>#x{font-size:38px;min-height:70px}</style>
+<label for="x">Відлік на репері, <span class="u">см</span></label>
+<input id="x" inputmode="decimal" autocomplete="off" placeholder="x">
+
+<style>
+#cut{margin:16px -16px;color:#17140f}
+#cut div{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:8px 16px;border-top:4px solid #17140f}
+#cut b{display:block;font-size:19px;line-height:1.2}#cut small{font-size:15px}
+#cut output{font-size:40px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#cut [hidden]{display:none}#p,.pl{background:#c3c4c2;min-height:84px}.pl{background:#b3b5b4}#s{background:#f3c94f;min-height:84px}#g{background:#b98256;min-height:96px}
+</style>
+<section id="cut" aria-live="polite">
+<div id="p"><span><b>Репер, верх плити</b><small id="fp"></small></span><output id="op"></output></div>
+<div id="l2" class="pl" hidden><span><b>Верх 2-го шару плит</b><small id="f2"></small></span><output id="o2"></output></div>
+<div id="l1" class="pl" hidden><span><b>Верх 1-го шару плит</b><small id="f1"></small></span><output id="o1"></output></div>
+<div id="s"><span><b>Пісок</b><small id="fs"></small></span><output id="os"></output></div>
+<div id="g"><span><b>Ґрунт</b><small id="fg"></small></span><output id="og"></output></div>
+</section>
+
+<style>.set{margin-top:16px}#err{color:light-dark(#a51d12,#ff9b8d);font-weight:600;min-height:1.4em;margin:10px 0 0}</style>
+<div class="set"><label for="t">Товщина однієї плити, см</label><div class="row"><button data-t="14">14</button><button data-t="15">15</button><button data-t="18">18</button><input id="t" inputmode="decimal" autocomplete="off"></div></div>
+<div class="set"><span class="lab" id="nl">Кількість шарів плит</span><div class="row" role="group" aria-labelledby="nl"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button></div></div>
+<div class="set"><label for="y">Товщина піску, см</label><div class="row"><button data-y="-1" aria-label="Менше на 1 см">−1</button><input id="y" inputmode="decimal" autocomplete="off"><button data-y="1" aria-label="Більше на 1 см">+1</button></div></div>
+<p id="err" role="status"></p>
+</main>
+<script>{
+const $=i=>document.getElementById(i),K='nivelir1';
+let st={x:'',t:'14',y:'10',u:'cm',n:1};
+const num=v=>{v=String(v).trim().replace(',','.');return /^\d+(\.\d*)?$|^\.\d+$/.test(v)?+v:NaN};
+const f=n=>String(Math.round(n*100)/100).replace('.',',');
+const show=()=>{
+  const k=st.u==='mm'?10:1,x=num(st.x),t=num(st.t),y=num(st.y),n=st.n,T=t*n,m=n>1?`${n}·`:'';
+  for(const i of ['x','t','y'])if($(i).value!==st[i])$(i).value=st[i];
+  document.querySelector('.u').textContent=k===10?'мм':'см';
+  for(const i of ['cm','mm'])$(i).setAttribute('aria-pressed',st.u===i);
+  document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.t===t));
+  document.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===n));
+  const out=n=>isNaN(n)?'—':f(n);
+  $('op').value=out(x);$('os').value=out(x+T*k);$('og').value=out(x+(T+y)*k);
+  for(const i of [1,2]){const d=n-i;$('l'+i).hidden=d<1;$('o'+i).value=out(x+d*t*k);$('f'+i).textContent=isNaN(t)?'':`x + ${d>1?d+'·':''}${f(t*k)}`}
+  $('fp').textContent='x';
+  $('fs').textContent=isNaN(t)?'':`x + ${m}${f(t*k)}`;
+  $('fg').textContent=isNaN(t+y)?'':`x + ${m}${f(t*k)} + ${f(y*k)}`;
+  const h=v=>Math.min(170,Math.max(84,(v||0)*6))+'px';
+  $('p').style.height=h(t);$('s').style.height=h(y);
+  const bad=[['x','відлік на репері'],['t','товщину плити'],['y','товщину піску']].filter(([i])=>isNaN(num(st[i]))&&(i!=='x'||st.x.trim()));
+  $('err').textContent=bad.length?'Перевірте '+bad.map(b=>b[1]).join(', ')+': потрібне число.':'';
+};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}show()};
+for(const i of ['x','t','y']){$(i).addEventListener('input',e=>{st[i]=e.target.value;save()});$(i).addEventListener('focus',e=>e.target.select())}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{st.t=b.dataset.t;save()});
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{st.n=+b.dataset.n;save()});
+document.querySelectorAll('[data-y]').forEach(b=>b.onclick=()=>{st.y=f(Math.max(0,(num(st.y)||0)+ +b.dataset.y));save()});
+for(const u of ['cm','mm'])$(u).onclick=()=>{if(st.u===u)return;const x=num(st.x);if(!isNaN(x))st.x=String(Math.round(x*(u==='mm'?10:.1)*1000)/1000).replace('.',',');st.u=u;save()};
+try{Object.assign(st,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
+show();
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>st);
+hot?.ready?.(d=>{if(d&&d.u){Object.assign(st,d);show()}});
+}</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body></html>
