@@ -1,5 +1,5 @@
 // Офлайн-кеш. Після зміни файлів збільште номер версії.
-const CACHE = 'nivelir-v4';
+const CACHE = 'nivelir-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
