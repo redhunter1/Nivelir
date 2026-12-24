@@ -198,6 +198,13 @@ const live=()=>{
   $('ak').hidden=!!key;$('co').hidden=!key;
 };
 const valid=()=>{const need=['t','y'];for(let j=1;j<st.n;j++)need.push('g'+j);return need.every(i=>!isNaN(num(st[i])))&&(!st.x.trim()||!isNaN(num(st.x)))};
+// GET /publish працює з чужого сайту; POST — запасний шлях
+const post=async body=>{
+  const go=async(u,o)=>{const c=new AbortController(),q=setTimeout(()=>c.abort(),12000);
+    try{const a=await fetch(u,{...o,cache:'no-store',signal:c.signal});if(!a.ok)throw Error('код '+a.status);return true}finally{clearTimeout(q)}};
+  try{return await go(`${HOST}/${TOPIC}/publish?message=${encodeURIComponent(body)}`)}
+  catch(e){if(e.message.startsWith('код')||e.name==='AbortError')throw e;return go(`${HOST}/${TOPIC}`,{method:'POST',body})}
+};
 const send=async()=>{
   clearTimeout(tm);
   if(!key||busy||!pend||!valid())return live();
@@ -205,9 +212,7 @@ const send=async()=>{
   const d=pick(st),ts=Math.max(Date.now(),(sh?.ts||0)+1);
   try{
     const p=JSON.stringify({ts,d}),s=b64(await crypto.subtle.sign(SIG,key,enc(p)));
-    const c=new AbortController(),q=setTimeout(()=>c.abort(),12000);
-    const a=await fetch(`${HOST}/${TOPIC}`,{method:'POST',body:JSON.stringify({p,s}),signal:c.signal});clearTimeout(q);
-    if(!a.ok)throw Error('код '+a.status);
+    await post(JSON.stringify({p,s}));
     if(!sh||ts>=sh.ts)sh={ts,d,at:Date.now(),raw:JSON.stringify({p,s})};
     failed=false;pend=!same(d,st);
   }catch(e){failed=true;why=e.name==='AbortError'?'повільний зв\'язок':e.message.startsWith('код')?e.message:navigator.onLine?'служба не відповіла':'немає інтернету'}
@@ -221,12 +226,14 @@ const recv=async raw=>{
     const o=JSON.parse(m.p);
     if(!okData(o.d)||typeof o.ts!=='number'||(sh&&o.ts<=sh.ts))return;
     sh={ts:o.ts,d:pick(o.d),at:Date.now(),raw};
+    // Своє повідомлення повернулося зі служби — отже, надіслано
+    if(key&&pend&&same(sh.d,st)){pend=false;failed=false;clearTimeout(tm)}
     if(key&&!pend&&!busy)Object.assign(st,sh.d);
     storeSh();mode();
   }catch(e){}
 };
 // Служба тримає повідомлення 12 год: редактор продовжує їх, не змінюючи часу відліку
-const keep=async()=>{if(key&&sh?.raw&&!pend&&Date.now()-sh.at>216e5&&Date.now()-sh.ts<2592e5)try{const a=await fetch(`${HOST}/${TOPIC}`,{method:'POST',body:sh.raw});if(a.ok){sh.at=Date.now();storeSh()}}catch(e){}};
+const keep=async()=>{if(key&&sh?.raw&&!pend&&Date.now()-sh.at>216e5&&Date.now()-sh.ts<2592e5)try{await post(sh.raw);sh.at=Date.now();storeSh()}catch(e){}};
 const conn=()=>{
   if(!window.EventSource||!window.crypto?.subtle)return;
   es?.close();es=new EventSource(`${HOST}/${TOPIC}/sse?since=12h`);
