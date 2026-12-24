@@ -156,14 +156,42 @@ const show=()=>{
 };
 // Раніше зберігався один етап рядком
 const fixW=()=>{if(!Array.isArray(st.w))st.w=st.w&&st.w!=='all'?[st.w]:[]};
-// ---- Спільні цифри (ntfy.sh). Кожне повідомлення підписане ключем редактора; тут лише відкритий ключ.
-const HOST='https://ntfy.sh',TOPIC='nivelir-0479aec558044fef9e97'+(TEST?'-test':''),PUB={kty:'EC',crv:'P-256',x:'5jb4v4-zNIFLTvAK0Jlhb_Vqkar2rqG4wGUYnvVaG1A',y:'H3WmwB9kJ8tFnZJvBLAE8Gk-fEsH4MeFAYVSJKueJSY'};
+// ---- Спільні цифри: три відкриті MQTT-сервери, що страхують один одного. Кожне повідомлення підписане ключем редактора; тут лише відкритий ключ.
+const HOSTS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'],TOPIC='nivelir-0479aec558044fef9e97'+(TEST?'-test':''),PUB={kty:'EC',crv:'P-256',x:'5jb4v4-zNIFLTvAK0Jlhb_Vqkar2rqG4wGUYnvVaG1A',y:'H3WmwB9kJ8tFnZJvBLAE8Gk-fEsH4MeFAYVSJKueJSY'};
 // Тестовий канал (#test) має окремий одноразовий ключ, на справжні цифри він не діє
 const TK={"d": "qaNeoWyzektQ-XulGIqLEilbiCSq0364BlgXg3fSx-A", "x": "ZwVPkkY_0__g0iijJtxiSFSCtdKSqbGrlp8H538sLsQ", "y": "kyGI5BHCykjpyEPrW-8YZhnlaoKQz-NTOwToEOhRgKU"};if(TEST){PUB.x=TK.x;PUB.y=TK.y}
 const ALG={name:'ECDSA',namedCurve:'P-256'},SIG={name:'ECDSA',hash:'SHA-256'},KS=K+'-shared',KK=K+'-key';
 const SF=['x','t','y','g1','g2','u','n'],pick=o=>Object.fromEntries(SF.map(i=>[i,o[i]])),same=(a,b)=>JSON.stringify(pick(a))===JSON.stringify(pick(b));
 const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},put=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
-let sh=null,key=null,mine=null,pend=false,busy=false,on=false,seen=0,es=null,tm=0,failed=false,why='';
+let sh=null,key=null,mine=null,pend=false,busy=false,on=false,tm=0,failed=false,why='';
+// Мінімальний MQTT 3.1.1 через WebSocket: підписка на одну тему, збережене (retain) повідомлення
+const mqtt=(url,topic,cb)=>{
+  const E=new TextEncoder(),str=t=>{const b=E.encode(t);return [b.length>>8,b.length&255,...b]};
+  const pk=(h,b)=>{const l=[];let n=b.length;do{let x=n%128;n=n>>7;l.push(n?x|128:x)}while(n);return new Uint8Array([h,...l,...b])};
+  let w,buf=[],id=1,ready=false,ping,to,dead=false;const wait=new Map();
+  const drop=()=>{if(dead)return;dead=true;ready=false;clearInterval(ping);clearTimeout(to);for(const q of wait.values())q[1](Error('зв\'язок'));wait.clear();try{w.close()}catch(e){}cb.down()};
+  try{w=new WebSocket(url,'mqtt')}catch(e){setTimeout(drop);return {ready:()=>false,close:drop}}
+  w.binaryType='arraybuffer';to=setTimeout(drop,15000);
+  let last=0;
+  w.onopen=()=>w.send(pk(16,[...str('MQTT'),4,2,0,60,...str('niv'+Math.random().toString(36).slice(2,14))]));
+  w.onmessage=e=>{
+    last=Date.now();buf.push(...new Uint8Array(e.data));
+    for(;;){
+      let n=0,m=1,i=1;for(;;i++){if(i>=buf.length)return;n+=(buf[i]&127)*m;m*=128;if(!(buf[i]&128)){i++;break}if(i>4)return drop()}
+      if(buf.length<i+n)return;
+      const h=buf[0],b=buf.slice(i,i+n);buf=buf.slice(i+n);
+      if(h>>4===2){if(b[1])return drop();w.send(pk(130,[0,1,...str(topic),0]))}
+      else if(h>>4===9){if(b[2]===128)return drop();clearTimeout(to);ready=true;ping=setInterval(()=>{if(Date.now()-last>7e4)return drop();try{w.send(pk(192,[]))}catch(e){drop()}},25000);cb.up()}
+      else if(h>>4===4){const k=b[0]*256+b[1],q=wait.get(k);if(q){wait.delete(k);q[0]()}}
+      else if(h>>4===3){const tl=b[0]*256+b[1],o=2+tl+((h>>1&3)?2:0);cb.msg(new TextDecoder().decode(new Uint8Array(b.slice(o))))}
+    }
+  };
+  w.onclose=w.onerror=drop;
+  return {ready:()=>ready,last:()=>last,close:drop,send:t=>new Promise((ok,no)=>{
+    if(!ready)return no(Error('зв\'язок'));
+    const k=id=id%65000+1;wait.set(k,[ok,no]);setTimeout(()=>{if(wait.delete(k))no(Error('повільний'))},12000);
+    w.send(pk(0x33,[...str(topic),k>>8,k&255,...E.encode(t)]))})};
+};
 const viewing=()=>!key&&!!sh&&!st.own;
 const store=()=>put(K,JSON.stringify(viewing()&&mine?{...st,...mine}:st));
 const storeSh=()=>put(KS,JSON.stringify({sh,pend}));
@@ -198,12 +226,10 @@ const live=()=>{
   $('ak').hidden=!!key;$('co').hidden=!key;
 };
 const valid=()=>{const need=['t','y'];for(let j=1;j<st.n;j++)need.push('g'+j);return need.every(i=>!isNaN(num(st[i])))&&(!st.x.trim()||!isNaN(num(st.x)))};
-// GET /publish працює з чужого сайту; POST — запасний шлях
-const post=async body=>{
-  const go=async(u,o)=>{const c=new AbortController(),q=setTimeout(()=>c.abort(),12000);
-    try{const a=await fetch(u,{...o,cache:'no-store',signal:c.signal});if(!a.ok)throw Error('код '+a.status);return true}finally{clearTimeout(q)}};
-  try{return await go(`${HOST}/${TOPIC}/publish?message=${encodeURIComponent(body)}`)}
-  catch(e){if(e.message.startsWith('код')||e.name==='AbortError')throw e;return go(`${HOST}/${TOPIC}`,{method:'POST',body})}
+const NET=HOSTS.map(url=>({url,c:null,ts:0,t:0}));
+const post=async(body,ts)=>{
+  const r=NET.filter(n=>n.c?.ready());if(!r.length)throw Error('зв\'язок');
+  await Promise.any(r.map(n=>n.c.send(body).then(()=>{n.ts=Math.max(n.ts,ts)}))).catch(()=>{throw Error('служба не відповіла')});
 };
 const send=async()=>{
   clearTimeout(tm);
@@ -212,19 +238,21 @@ const send=async()=>{
   const d=pick(st),ts=Math.max(Date.now(),(sh?.ts||0)+1);
   try{
     const p=JSON.stringify({ts,d}),s=b64(await crypto.subtle.sign(SIG,key,enc(p)));
-    await post(JSON.stringify({p,s}));
+    await post(JSON.stringify({p,s}),ts);
     if(!sh||ts>=sh.ts)sh={ts,d,at:Date.now(),raw:JSON.stringify({p,s})};
     failed=false;pend=!same(d,st);
-  }catch(e){failed=true;why=e.name==='AbortError'?'повільний зв\'язок':e.message.startsWith('код')?e.message:navigator.onLine?'служба не відповіла':'немає інтернету'}
+  }catch(e){failed=true;why=!navigator.onLine?'немає інтернету':e.message==='зв\'язок'?'немає зв\'язку зі службою':'служба не відповіла'}
   busy=false;storeSh();live();
   if(pend&&!failed)tm=setTimeout(send,1500);
 };
-const recv=async raw=>{
+const recv=async(raw,n)=>{
   try{
     const m=JSON.parse(raw),k=await crypto.subtle.importKey('jwk',PUB,ALG,false,['verify']);
     if(!await crypto.subtle.verify(SIG,k,un64(m.s),enc(m.p)))return;
     const o=JSON.parse(m.p);
-    if(!okData(o.d)||typeof o.ts!=='number'||(sh&&o.ts<=sh.ts))return;
+    if(!okData(o.d)||typeof o.ts!=='number')return;
+    n.ts=Math.max(n.ts,o.ts);
+    if(sh&&o.ts<=sh.ts)return;
     sh={ts:o.ts,d:pick(o.d),at:Date.now(),raw};
     // Своє повідомлення повернулося зі служби — отже, надіслано
     if(key&&pend&&same(sh.d,st)){pend=false;failed=false;clearTimeout(tm)}
@@ -232,15 +260,20 @@ const recv=async raw=>{
     storeSh();mode();
   }catch(e){}
 };
-// Служба тримає повідомлення 12 год: редактор продовжує їх, не змінюючи часу відліку
-const keep=async()=>{if(key&&sh?.raw&&!pend&&Date.now()-sh.at>216e5&&Date.now()-sh.ts<2592e5)try{await post(sh.raw);sh.at=Date.now();storeSh()}catch(e){}};
+// Редактор доставляє останнє повідомлення на сервери, які його не мають; час відліку не змінюється
+const keep=n=>{if(key&&sh?.raw&&!pend&&!busy&&n.ts<sh.ts&&Date.now()-sh.ts<2592e5){const ts=sh.ts;n.c?.send(sh.raw).then(()=>{n.ts=Math.max(n.ts,ts)}).catch(()=>{})}};
+const link=()=>{const v=NET.some(n=>n.c?.ready());if(v!==on){on=v;live()}};
 const conn=()=>{
-  if(!window.EventSource||!window.crypto?.subtle)return;
-  es?.close();es=new EventSource(`${HOST}/${TOPIC}/sse?since=12h`);
-  const up=()=>{seen=Date.now();if(!on){on=true;live();if(pend)send();keep()}};
-  es.addEventListener('open',up);es.addEventListener('keepalive',up);
-  es.addEventListener('message',e=>{up();try{const m=JSON.parse(e.data);if(m.event==='message')recv(m.message)}catch(x){}});
-  es.onerror=()=>{if(on){on=false;live()}};
+  if(!window.crypto?.subtle||!navigator.onLine)return;
+  for(const n of NET){
+    if(n.c&&(!n.c.ready()||Date.now()-n.c.last()<4e4))continue;
+    if(n.c){const o=n.c;n.c=null;o.close()}
+    if(Date.now()<n.t)continue;
+    const c=n.c=mqtt(n.url,TOPIC,{
+      up:()=>{n.t=0;link();if(pend)send();setTimeout(()=>{if(n.c===c)keep(n)},2500)},
+      msg:m=>recv(m,n),
+      down:()=>{if(n.c===c){n.c=null;n.t=Date.now()+8000}link()}});
+  }
 };
 const useKey=async v=>{
   const m=/(?:^|[#&])k=([\w-]{43})/.exec(v)||/^\s*([\w-]{43})\s*$/.exec(v);if(!m)return false;
@@ -281,10 +314,11 @@ const byHash=async()=>{if(!/[#&]k=/.test(location.hash))return false;const h=loc
   conn();
 })();
 addEventListener('hashchange',byHash);
-const wake=()=>{if(document.visibilityState!=='visible')return;if(!on||Date.now()-seen>7e4)conn();else keep();if(pend)send();live()};
-document.addEventListener('visibilitychange',wake);addEventListener('online',()=>{conn();if(pend)send()});
-addEventListener('offline',()=>{on=false;live()});
-setInterval(()=>{if(on&&Date.now()-seen>1e5)on=false;wake()},3e4);
+const wake=()=>{if(document.visibilityState!=='visible')return;conn();if(pend&&!busy&&on)send();live()};
+document.addEventListener('visibilitychange',()=>{NET.forEach(n=>n.t=0);wake()});
+addEventListener('online',()=>{NET.forEach(n=>n.t=0);wake()});
+addEventListener('offline',()=>{NET.forEach(n=>n.c?.close());link()});
+setInterval(wake,5000);
 show();if(!st.w.length)$('par').open=true;
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>st);
