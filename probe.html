@@ -1,0 +1,22 @@
+<!DOCTYPE html><meta charset="utf-8"><title>probe</title><pre id="o"></pre><script>
+const T='https://ntfy.sh/nivelir-probe-7f3k1q9x',L=t=>o.textContent+=t+'\n';
+const es=new EventSource(T+'/sse');es.addEventListener('open',()=>L('sse open'));es.onmessage=e=>L('ARRIVED '+JSON.parse(e.data).message);es.onerror=()=>L('sse err');
+addEventListener('securitypolicyviolation',e=>L('csp '+e.blockedURI));
+const t=(n,u,op)=>fetch(u,op).then(async r=>L(n+' -> '+r.type+' '+r.status+' '+(await r.text()).slice(0,200)),e=>L(n+' -> '+e.name+': '+e.message));
+setTimeout(async()=>{
+ await t('health','https://ntfy.sh/v1/health');
+ await t('poll',T+'/json?poll=1');
+ await t('get short',T+'/publish?message=get-short');
+ await t('post short',T,{method:'POST',body:'post-short'});
+ await t('put short',T,{method:'PUT',body:'put-short'});
+ await t('get nocors',T+'/publish?message=get-nocors',{mode:'no-cors'});
+ await t('post nocors',T,{method:'POST',body:'post-nocors',mode:'no-cors'});
+ await t('get noref',T+'/publish?message=get-noref',{referrerPolicy:'no-referrer'});
+ const i=new Image();i.onerror=()=>L('img done');i.src=T+'/trigger?message=img';
+ L('beacon '+navigator.sendBeacon(T,'beacon'));
+ for(const u of ['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081/mqtt']){const w=new WebSocket(u,'mqtt');w.binaryType='arraybuffer';
+  w.onopen=()=>{L('ws open '+u);const id='p'+Math.random().toString(36).slice(2,12),b=[0,4,77,81,84,84,4,2,0,60,0,id.length,...[...id].map(c=>c.charCodeAt(0))];w.send(new Uint8Array([16,b.length,...b]))};
+  w.onmessage=e=>L('ws msg '+u+' '+[...new Uint8Array(e.data)]);w.onerror=()=>L('ws err '+u)}
+ setTimeout(()=>L('END'),9000);
+},1500);
+</script>
