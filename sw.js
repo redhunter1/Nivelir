@@ -1,5 +1,5 @@
 // Офлайн-кеш. Після зміни файлів збільште номер версії.
-const CACHE = 'nivelir-v8';
+const CACHE = 'nivelir-v9';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
@@ -15,6 +15,8 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // Спільні цифри йдуть повз кеш
+  if (new URL(e.request.url).origin !== location.origin) return;
   // Сторінка: спершу мережа (щоб оновлення приходили одразу), без мережі — кеш.
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).then(res => {

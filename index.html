@@ -41,7 +41,7 @@ label,.lab{display:block;font-weight:600;margin:0 0 5px}
 <style>
 #fold{width:100%;margin-top:12px;min-height:44px}
 /* Згорнуте меню: на екрані лише значення та кнопка «Показати меню» */
-.fold #menu,.fold #par{display:none}.fold #fold{margin-top:0}
+.fold #menu,.fold #par,.fold #acc{display:none}.fold #fold{margin-top:0}
 .fold main{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:12px}
 .fold #cut{margin-bottom:0}
 .fold #cut{flex:1;display:flex;flex-direction:column}
@@ -52,6 +52,13 @@ label,.lab{display:block;font-weight:600;margin:0 0 5px}
 .fold #err:empty{display:none}
 </style>
 <button id="fold" aria-controls="menu"></button>
+<style>
+#live{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px;line-height:1.25}
+#live span{flex:1}#live button{min-height:44px;font-size:15px;flex:none}
+#live.bad span{color:light-dark(#a51d12,#ff9b8d);font-weight:700}
+.view #menu input,.view #par input,.view #par button,.view #cm,.view #mm{opacity:.55}
+</style>
+<div id="live" role="status"><span id="lt"></span><button id="lb" hidden></button></div>
 
 <style>
 #cut{margin:16px -16px;color:#17140f}
@@ -91,10 +98,15 @@ label,.lab{display:block;font-weight:600;margin:0 0 5px}
 <div class="set" id="gs1" hidden><label for="gap1">Просипка між 2-м і 1-м шаром плит, см</label><div class="row"><button data-g1="-0.5" aria-label="Менше на 0,5 см">−0,5</button><input id="gap1" inputmode="decimal" autocomplete="off"><button data-g1="0.5" aria-label="Більше на 0,5 см">+0,5</button></div></div>
 <div class="set"><label for="y">Товщина піску, см</label><div class="row"><button data-y="-1" aria-label="Менше на 1 см">−1</button><input id="y" inputmode="decimal" autocomplete="off"><button data-y="1" aria-label="Більше на 1 см">+1</button></div></div>
 </details>
+<details id="acc"><summary>Спільний доступ</summary>
+<div class="set" style="margin-top:0"><p id="at" style="margin:0 0 10px"></p>
+<div id="ak"><label for="code">Код або посилання редактора</label><div class="row"><input id="code" type="password" autocomplete="off" style="font-size:16px"><button id="cs">Увійти</button></div></div>
+<button id="co" hidden>Вийти з режиму редагування</button></div>
+</details>
 <p id="err" role="status"></p>
 </main>
 <script>{
-const $=i=>document.getElementById(i),K='nivelir1';
+const $=i=>document.getElementById(i),TEST=/(^|[#&])test($|&)/.test(location.hash),K='nivelir1'+(TEST?'-test':'');
 let st={x:'',t:'14',y:'10',g1:'0',g2:'0',u:'cm',n:1,w:[],c:false};
 const num=v=>{v=String(v).trim().replace(',','.');return /^\d+(\.\d*)?$|^\.\d+$/.test(v)?+v:NaN};
 const f=n=>String(Math.round(n*100)/100).replace('.',',');
@@ -132,6 +144,7 @@ const show=()=>{
   // Довгі числа (напр. 1205,5) трохи менші, щоб не обрізались
   document.documentElement.classList.toggle('long',[...document.querySelectorAll('#cut output')].some(o=>o.value.length>4));
   $('fold').textContent=st.c?'▼ Показати меню':'▲ Згорнути меню';$('fold').setAttribute('aria-expanded',!st.c);
+  live();
   $('np').textContent=!one?'Репер, верх плити':n>1?`Верх ${n}-го шару плит`:'Верх плити';
   $('fs').textContent=isNaN(T)?'':fm(n,1);
   $('fg').textContent=isNaN(T+y)?'':fm(n,1)+` + ${f(y*k)}`;
@@ -143,9 +156,105 @@ const show=()=>{
 };
 // Раніше зберігався один етап рядком
 const fixW=()=>{if(!Array.isArray(st.w))st.w=st.w&&st.w!=='all'?[st.w]:[]};
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}show()};
+// ---- Спільні цифри (ntfy.sh). Кожне повідомлення підписане ключем редактора; тут лише відкритий ключ.
+const HOST='https://ntfy.sh',TOPIC='nivelir-0479aec558044fef9e97'+(TEST?'-test':''),PUB={kty:'EC',crv:'P-256',x:'5jb4v4-zNIFLTvAK0Jlhb_Vqkar2rqG4wGUYnvVaG1A',y:'H3WmwB9kJ8tFnZJvBLAE8Gk-fEsH4MeFAYVSJKueJSY'};
+const ALG={name:'ECDSA',namedCurve:'P-256'},SIG={name:'ECDSA',hash:'SHA-256'},KS=K+'-shared',KK=K+'-key';
+const SF=['x','t','y','g1','g2','u','n'],pick=o=>Object.fromEntries(SF.map(i=>[i,o[i]])),same=(a,b)=>JSON.stringify(pick(a))===JSON.stringify(pick(b));
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},put=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+let sh=null,key=null,mine=null,pend=false,busy=false,on=false,seen=0,es=null,tm=0,failed=false;
+const viewing=()=>!key&&!!sh&&!st.own;
+const store=()=>put(K,JSON.stringify(viewing()&&mine?{...st,...mine}:st));
+const storeSh=()=>put(KS,JSON.stringify({sh,pend}));
+const okData=d=>d&&['x','t','y','g1','g2'].every(i=>typeof d[i]==='string'&&d[i].length<13)&&['cm','mm'].includes(d.u)&&[1,2,3].includes(d.n);
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),un64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),enc=p=>new TextEncoder().encode(TOPIC+'|'+p);
+const when=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0'),h=z(d.getHours())+':'+z(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:z(d.getDate())+'.'+z(d.getMonth()+1)+' '+h};
+// Застосувати режим: глядач бачить спільні цифри, його власні зберігаються окремо
+const mode=()=>{
+  if(viewing()){if(!mine)mine=pick(st);Object.assign(st,sh.d)}
+  else if(mine){Object.assign(st,mine);mine=null}
+  store();show();
+};
+const live=()=>{
+  const v=viewing(),now=Date.now(),old=sh&&(new Date(sh.ts).toDateString()!==new Date().toDateString()||now-sh.ts>432e5);
+  document.documentElement.classList.toggle('view',v);
+  for(const i of ['x','t','y','gap1','gap2'])$(i).readOnly=v;
+  document.querySelectorAll('#cm,#mm,#par button').forEach(b=>b.disabled=v);
+  let t,b='',bad=false;
+  if(key){b='Надіслати';
+    if(busy)t='Надсилаю…';
+    else if(pend){bad=failed;t=failed?'Не надіслано: інші ще бачать старі цифри':'Зараз надішлю…'}
+    else if(!sh||!same(sh.d,st)){bad=true;t='Інші ще не бачать цих цифр'}
+    else{t='Усі бачать ці цифри · '+when(sh.ts);bad=old}}
+  else if(v){b='Рахувати самому';
+    if(!on){bad=true;t=`Немає зв'язку. Цифри від ${when(sh.ts)} можуть бути застарілі`}
+    else if(old){bad=true;t=`Давні цифри, від ${when(sh.ts)}. Уточніть відлік`}
+    else t='Спільні цифри · '+when(sh.ts)}
+  else if(sh){b='Показати спільні';t='Свій розрахунок, інші його не бачать'}
+  else t=on?'Спільних цифр поки немає, рахуєте для себе':'Рахуєте для себе';
+  if($('lt').textContent!==t)$('lt').textContent=t;$('lb').textContent=b;$('lb').hidden=!b;$('live').classList.toggle('bad',bad);
+  $('at').textContent=key?'Ви редактор: ваші цифри бачать усі, хто відкрив застосунок.':'Спільні цифри змінює лише редактор. Щоб стати редактором, вставте код.';
+  $('ak').hidden=!!key;$('co').hidden=!key;
+};
+const valid=()=>{const need=['t','y'];for(let j=1;j<st.n;j++)need.push('g'+j);return need.every(i=>!isNaN(num(st[i])))&&(!st.x.trim()||!isNaN(num(st.x)))};
+const send=async()=>{
+  clearTimeout(tm);
+  if(!key||busy||!pend||!valid())return live();
+  busy=true;live();
+  const d=pick(st),ts=Math.max(Date.now(),(sh?.ts||0)+1);
+  try{
+    const p=JSON.stringify({ts,d}),s=b64(await crypto.subtle.sign(SIG,key,enc(p)));
+    const c=new AbortController(),q=setTimeout(()=>c.abort(),12000);
+    const a=await fetch(`${HOST}/${TOPIC}`,{method:'POST',body:JSON.stringify({p,s}),signal:c.signal});clearTimeout(q);
+    if(!a.ok)throw 0;
+    if(!sh||ts>=sh.ts)sh={ts,d,at:Date.now(),raw:JSON.stringify({p,s})};
+    failed=false;pend=!same(d,st);
+  }catch(e){failed=true}
+  busy=false;storeSh();live();
+  if(pend&&!failed)tm=setTimeout(send,1500);
+};
+const recv=async raw=>{
+  try{
+    const m=JSON.parse(raw),k=await crypto.subtle.importKey('jwk',PUB,ALG,false,['verify']);
+    if(!await crypto.subtle.verify(SIG,k,un64(m.s),enc(m.p)))return;
+    const o=JSON.parse(m.p);
+    if(!okData(o.d)||typeof o.ts!=='number'||(sh&&o.ts<=sh.ts))return;
+    sh={ts:o.ts,d:pick(o.d),at:Date.now(),raw};
+    if(key&&!pend&&!busy)Object.assign(st,sh.d);
+    storeSh();mode();
+  }catch(e){}
+};
+// Служба тримає повідомлення 12 год: редактор продовжує їх, не змінюючи часу відліку
+const keep=async()=>{if(key&&sh?.raw&&!pend&&Date.now()-sh.at>216e5&&Date.now()-sh.ts<2592e5)try{const a=await fetch(`${HOST}/${TOPIC}`,{method:'POST',body:sh.raw});if(a.ok){sh.at=Date.now();storeSh()}}catch(e){}};
+const conn=()=>{
+  if(!window.EventSource||!window.crypto?.subtle)return;
+  es?.close();es=new EventSource(`${HOST}/${TOPIC}/sse?since=12h`);
+  const up=()=>{seen=Date.now();if(!on){on=true;live();if(pend)send();keep()}};
+  es.addEventListener('open',up);es.addEventListener('keepalive',up);
+  es.addEventListener('message',e=>{up();try{const m=JSON.parse(e.data);if(m.event==='message')recv(m.message)}catch(x){}});
+  es.onerror=()=>{if(on){on=false;live()}};
+};
+const useKey=async v=>{
+  const m=/(?:^|[#&])k=([\w-]{43})/.exec(v)||/^\s*([\w-]{43})\s*$/.exec(v);if(!m)return false;
+  try{
+    const k=await crypto.subtle.importKey('jwk',{...PUB,d:m[1]},ALG,false,['sign']),pk=await crypto.subtle.importKey('jwk',PUB,ALG,false,['verify']),t=enc('перевірка');
+    if(!await crypto.subtle.verify(SIG,pk,await crypto.subtle.sign(SIG,k,t),t))return false;
+    if(mine)mine=null;key=k;st.own=false;put(KK,m[1]);mode();return true;
+  }catch(e){return false}
+};
+const save=()=>{
+  if(!viewing())mine=null;
+  if(key&&!(sh&&same(sh.d,st))){pend=true;failed=false;clearTimeout(tm);tm=setTimeout(send,3000);storeSh()}
+  else if(key){pend=false;clearTimeout(tm);storeSh()}
+  store();show();
+};
 for(const [i,e0] of F){$(e0).addEventListener('input',e=>{st[i]=e.target.value;save()});$(e0).addEventListener('focus',e=>e.target.select())}
 for(const j of [1,2])document.querySelectorAll(`[data-g${j}]`).forEach(b=>b.onclick=()=>{st['g'+j]=f(Math.max(0,(num(st['g'+j])||0)+ +b.dataset['g'+j]));save()});
+$('lb').onclick=()=>{
+  if(key){pend=true;failed=false;send()}
+  else{st.own=!st.own;mode()}
+};
+$('cs').onclick=async()=>{const ok=await useKey($('code').value);$('code').value='';if(ok){$('acc').open=false;$('err').textContent=''}else $('err').textContent='Код не підійшов. Скопіюйте його повністю.'};
+$('co').onclick=()=>{key=null;pend=false;clearTimeout(tm);put(KK,null);storeSh();mode()};
 $('fold').onclick=()=>{st.c=!st.c;save();scrollTo(0,0)};
 $('w').onclick=e=>{const b=e.target.closest('[data-w]');if(!b)return;const w=b.dataset.w;st.w=w==='all'?[]:st.w.includes(w)?st.w.filter(a=>a!==w):[...st.w,w];$('par').open=!st.w.length;save();document.querySelector(`[data-w="${w}"]`)?.focus()};
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{st.t=b.dataset.t;save()});
@@ -153,7 +262,21 @@ document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{st.n=+b.dataset.
 document.querySelectorAll('[data-y]').forEach(b=>b.onclick=()=>{st.y=f(Math.max(0,(num(st.y)||0)+ +b.dataset.y));save()});
 for(const u of ['cm','mm'])$(u).onclick=()=>{if(st.u===u)return;const x=num(st.x);if(!isNaN(x))st.x=String(Math.round(x*(u==='mm'?10:.1)*1000)/1000).replace('.',',');st.u=u;save()};
 try{const d=JSON.parse(localStorage.getItem(K)||'{}');if(d.g!==undefined&&d.g1===undefined){d.g1=d.g2=d.g}delete d.g;Object.assign(st,d)}catch(e){}
-fixW();show();if(!st.w.length)$('par').open=true;
+fixW();
+try{const o=JSON.parse(get(KS)||'{}');if(o.sh&&okData(o.sh.d))sh=o.sh;pend=!!o.pend}catch(e){}
+const byHash=async()=>{if(!/[#&]k=/.test(location.hash))return false;const h=location.hash;history.replaceState(null,'',location.pathname+(TEST?'#test':''));const ok=await useKey(h);if(!ok)$('err').textContent='Посилання редактора не підійшло.';return ok};
+(async()=>{
+  const k=get(KK);
+  if(!await byHash()&&k&&!await useKey(k))mode();else if(!key)mode();
+  if(!key)pend=false;
+  conn();
+})();
+addEventListener('hashchange',byHash);
+const wake=()=>{if(document.visibilityState!=='visible')return;if(!on||Date.now()-seen>7e4)conn();else keep();if(pend)send();live()};
+document.addEventListener('visibilitychange',wake);addEventListener('online',()=>{conn();if(pend)send()});
+addEventListener('offline',()=>{on=false;live()});
+setInterval(()=>{if(on&&Date.now()-seen>1e5)on=false;wake()},3e4);
+show();if(!st.w.length)$('par').open=true;
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>st);
 hot?.ready?.(d=>{if(d&&d.u){Object.assign(st,d);fixW();show();if(st.w.length)$('par').open=false}});
