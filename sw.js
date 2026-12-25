@@ -1,5 +1,5 @@
 // Офлайн-кеш. Після зміни файлів збільште номер версії.
-const CACHE = 'nivelir-v12';
+const CACHE = 'nivelir-v13';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
@@ -35,4 +35,10 @@ self.addEventListener('fetch', e => {
         return res;
       }).catch(() => caches.match('./index.html')))
   );
+});
+
+// Натиснули на сповіщення — відкрити застосунок
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(l => l.length ? l[0].focus() : self.clients.openWindow('./')));
 });

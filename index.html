@@ -41,7 +41,7 @@ label,.lab{display:block;font-weight:600;margin:0 0 5px}
 <style>
 #fold{width:100%;margin-top:12px;min-height:44px}
 /* Згорнуте меню: на екрані лише значення та кнопка «Показати меню» */
-.fold #menu,.fold #par,.fold #acc{display:none}.fold #fold{margin-top:0}
+.fold #menu,.fold #par,.fold #acc,.fold #wat{display:none}.fold #fold{margin-top:0}
 .fold main{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:12px}
 .fold #cut{margin-bottom:0}
 .fold #cut{flex:1;display:flex;flex-direction:column}
@@ -102,6 +102,10 @@ label,.lab{display:block;font-weight:600;margin:0 0 5px}
 <div class="set" style="margin-top:0"><p id="at" style="margin:0 0 10px"></p>
 <div id="ak"><label for="code">Код або посилання редактора</label><div class="row"><input id="code" type="password" autocomplete="off" style="font-size:16px"><button id="cs">Увійти</button></div></div>
 <button id="co" hidden>Вийти з режиму редагування</button></div>
+</details>
+<details id="wat"><summary>Годинник</summary>
+<div class="set" style="margin-top:0"><p id="wt" style="margin:0 0 10px"></p>
+<div class="row"><button id="wo"></button><button id="ws">Надіслати зараз</button></div></div>
 </details>
 <p id="err" role="status"></p>
 </main>
@@ -202,7 +206,7 @@ const when=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0'),h=z(d.getHours
 const mode=()=>{
   if(viewing()){if(!mine)mine=pick(st);Object.assign(st,sh.d)}
   else if(mine){Object.assign(st,mine);mine=null}
-  store();show();
+  store();show();wlater();
 };
 const live=()=>{
   const v=viewing(),now=Date.now(),old=sh&&(new Date(sh.ts).toDateString()!==new Date().toDateString()||now-sh.ts>432e5);
@@ -283,11 +287,32 @@ const useKey=async v=>{
     if(mine)mine=null;key=k;st.own=false;put(KK,m[1]);mode();return true;
   }catch(e){return false}
 };
+// ---- Годинник: сповіщення з видимими рівнями; Mi Fitness передає його на годинник
+const KW=K+'-watch';let wtm=0,wmsg='';
+const won=()=>get(KW)==='1'&&window.Notification?.permission==='granted';
+const wtext=()=>[...document.querySelectorAll('#cut>div')].filter(e=>!e.hidden&&e.id!=='p'||e.id==='p'&&st.w.length&&!e.hidden)
+  .map(e=>e.querySelector('b').textContent.replace(' плит','')+': '+e.querySelector('output').value).join('\n');
+const wshow=()=>{
+  $('wo').textContent=won()?'Вимкнути':'Увімкнути';$('ws').hidden=!won();
+  $('wt').textContent=wmsg||(won()?'Увімкнено. Коли цифри зміняться, телефон покаже сповіщення, а Mi Fitness передасть його на годинник.':'Обрані рівні приходитимуть на годинник сповіщенням, щойно зміняться цифри.');
+};
+const wsend=async force=>{
+  clearTimeout(wtm);
+  if(!won()||!valid()||isNaN(num(st.x)))return false;
+  const title=`Репер ${st.x} ${st.u==='mm'?'мм':'см'}`,body=wtext(),sig=title+body;
+  if(!force&&get(KW+'-last')===sig)return false;
+  const g=await Promise.race([navigator.serviceWorker?.ready,new Promise(a=>setTimeout(a,4000))]);if(!g)return false;
+  for(const o of await g.getNotifications())o.close();
+  const t=viewing()?sh.ts:Date.now();
+  await g.showNotification(title,{body:body+'\n'+when(t),tag:'n'+Date.now(),icon:'icon-192.png',vibrate:[200],timestamp:t});
+  put(KW+'-last',sig);return true;
+};
+const wlater=()=>{if(won()){clearTimeout(wtm);wtm=setTimeout(()=>wsend().catch(()=>{}),3000)}};
 const save=()=>{
   if(!viewing())mine=null;
   if(key&&!(sh&&same(sh.d,st))){pend=true;failed=false;clearTimeout(tm);tm=setTimeout(send,3000);storeSh()}
   else if(key){pend=false;clearTimeout(tm);storeSh()}
-  store();show();
+  store();show();wlater();
 };
 for(const [i,e0] of F){$(e0).addEventListener('input',e=>{st[i]=e.target.value;save()});$(e0).addEventListener('focus',e=>e.target.select())}
 for(const j of [1,2])document.querySelectorAll(`[data-g${j}]`).forEach(b=>b.onclick=()=>{st['g'+j]=f(Math.max(0,(num(st['g'+j])||0)+ +b.dataset['g'+j]));save()});
@@ -296,6 +321,14 @@ $('lb').onclick=()=>{
   else{st.own=!st.own;mode()}
 };
 $('cs').onclick=async()=>{const ok=await useKey($('code').value);$('code').value='';if(ok){$('acc').open=false;$('err').textContent=''}else $('err').textContent='Код не підійшов. Скопіюйте його повністю.'};
+$('wo').onclick=async()=>{
+  wmsg='';
+  if(won())put(KW,null);
+  else if(!('Notification' in window)||!('serviceWorker' in navigator))wmsg='Цей браузер не вміє показувати сповіщення.';
+  else{const p=await Notification.requestPermission();if(p==='granted'){put(KW,'1');wsend(true).catch(()=>{})}else wmsg='Сповіщення заборонені. Дозвольте їх для «Нівеліра» в налаштуваннях телефона.'}
+  wshow();
+};
+$('ws').onclick=async()=>{let ok=false;try{ok=await wsend(true)}catch(e){}wmsg=ok?'Надіслано. Гляньте на годинник.':'Не надіслано: перевірте відлік на репері й товщини.';wshow();setTimeout(()=>{wmsg='';wshow()},6000)};
 $('co').onclick=()=>{key=null;pend=false;clearTimeout(tm);put(KK,null);storeSh();mode()};
 $('fold').onclick=()=>{st.c=!st.c;save();scrollTo(0,0)};
 $('w').onclick=e=>{const b=e.target.closest('[data-w]');if(!b)return;const w=b.dataset.w;st.w=w==='all'?[]:st.w.includes(w)?st.w.filter(a=>a!==w):[...st.w,w];$('par').open=!st.w.length;save();document.querySelector(`[data-w="${w}"]`)?.focus()};
@@ -313,7 +346,7 @@ const byHash=async()=>{if(!/[#&]k=/.test(location.hash))return false;const h=loc
   if(!key)pend=false;
   conn();
 })();
-addEventListener('hashchange',byHash);
+addEventListener('hashchange',byHash);wshow();
 const wake=()=>{if(document.visibilityState!=='visible')return;conn();if(pend&&!busy&&on)send();live()};
 document.addEventListener('visibilitychange',()=>{NET.forEach(n=>n.t=0);wake()});
 addEventListener('online',()=>{NET.forEach(n=>n.t=0);wake()});
