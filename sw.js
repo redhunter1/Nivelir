@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('nivelir-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -17,6 +17,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   // Спільні цифри йдуть повз кеш
   if (new URL(e.request.url).origin !== location.origin) return;
+  // У папці brygadyr/ живе окремий застосунок зі своїм кешем
+  if (new URL(e.request.url).pathname.includes('/brygadyr/')) return;
   // Сторінка: спершу мережа (щоб оновлення приходили одразу), без мережі — кеш.
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).then(res => {
