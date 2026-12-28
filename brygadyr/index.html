@@ -1567,7 +1567,7 @@ async function pageImage(doc,n,dry){
  let R=null,tc=null;try{tc=await pg.getTextContent();R=await analyzePdf(pg,vp,tc.items,obj(oid).rig)}catch(e){console.error('ANALYZE',e)}return {blob,w,h,vp,R,items:tc?.items||[]};
 }
 /* файл проєкту зберігається разом з об'єктом, щоб аркуші можна було взяти й пізніше */
-async function keepPrj(s,fl,q){const key='prj'+oid;prjDoc={s,fl,...q};s.prj={key,name:fl.name,tit:q.tit};s.fpTry=0;try{if(fl.size<8e7)await pPut(key,new Blob([await fl.arrayBuffer()],{type:'application/pdf'}))}catch(e){console.error('PRJ',e)}save()}
+async function keepPrj(s,fl,q){const key='prj'+oid+'_'+Date.now();if(s.prj)pDel(s.prj.key);prjDoc={s,fl,...q};s.prj={key,name:fl.name,tit:q.tit};s.fpTry=0;try{if(fl.size<8e7)await pPut(key,new Blob([await fl.arrayBuffer()],{type:'application/pdf'}))}catch(e){console.error('PRJ',e)}save()}
 async function prjFile(s){if(prjDoc?.s===s)return prjDoc.fl;const b=s.prj&&await pGet(s.prj.key);return b?new File([b],s.prj.name,{type:'application/pdf'}):null}
 /* аркуші без впізнаваної назви: шукаємо сам малюнок шару — контур його розміру з плитами всередині */
 const fpNeed=(z,L)=>.6*(RIGS[z.rig]?.found.sp?.[L-1].length||z.layers[L-1].reduce((a,r)=>a+r.w*r.h,0)/12);
@@ -1878,7 +1878,9 @@ function pPlates(o,s){
 
 const unrec=(id,ids)=>{const o=obj(id);if(o?.site)slabs(o.site).forEach(x=>{if(x.laid&&ids.includes(x.id))x.laid.s=0})};
 const pending=id=>{const o=obj(id);return o?.site?slabs(o.site).filter(x=>x.laid&&!x.laid.s).length:0};
-return {vSite,fromPdf:fl=>{oid=null;return importFile(fl,null)},safety:safeSheet,sheet,unrec,pending,reset:()=>{bgKey='';bgUrl='';vb=null;oid=null;curL=0}};
+return {vSite,fromPdf:fl=>{oid=null;return importFile(fl,null)},safety:safeSheet,sheet,unrec,pending,/* зміни від інших учасників */
+ busy:()=>mode==='cal'||!!pick||!!draft||fpBusy>0,remote:L=>{if(L.includes(undoFor))undoP=[];if(oid&&!getS().objects.some(o=>o.id===oid)){oid=null;vb=null;curL=0}},
+ blob:k=>{if(shU[k]==='')delete shU[k];if(k===bgKey&&!bgUrl)bgKey='';if($('sp')&&oid)loadBg(site(obj(oid))).then(draw)},reset:()=>{bgKey='';bgUrl='';vb=null;oid=null;curL=0}};
 };
 </script>
 
@@ -1917,17 +1919,22 @@ const dmy=s=>s?s.split('-').reverse().join('.'):'';
 const wd=s=>{const [y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1,d).toLocaleDateString('uk-UA',{weekday:'long',day:'numeric',month:'long'});return t.charAt(0).toUpperCase()+t.slice(1)};
 const KEY='brygadyr.v1';
 let S,toastT;
-const uid=()=>S.nextId++;
+/* номер запису: унікальний і між пристроями спільної бази */
+let lastId=0;const uid=()=>lastId=Math.max(lastId+1,Date.now()*1000+Math.floor(Math.random()*1000));
 function toast(t,ms=2600){let e=$('toast');if(!e){e=document.createElement('div');e.id='toast';e.className='toast';e.setAttribute('role','status');document.body.append(e)}e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
 let undoS=null;
 function toastUndo(t,before){undoS=before;toast(t);const e=$('toast'),b=document.createElement('button');b.textContent='Повернути';b.style.cssText='margin-left:12px;min-height:36px;padding:4px 12px;background:var(--or);border:0;color:var(--orInk);font-weight:600';b.onclick=()=>{if(!undoS)return;S=JSON.parse(undoS);save();SITE.reset();go();toast('Повернуто')};e.append(b);clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true;undoS=null},7000)}
-function save(){undoS=null;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Пам\'ять браузера недоступна: зробіть резервну копію в «Ще»')}}
+let onSave=null,fetchBlob=null;/* підключає спільна база */
+function save(){undoS=null;saveLocal();onSave&&onSave()}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Пам\'ять браузера недоступна: зробіть резервну копію в «Ще»')}}
 
 /* ---------- фото в IndexedDB ---------- */
 let dbp;
 function idb(){if(dbp)return dbp;dbp=new Promise((res,rej)=>{try{const r=indexedDB.open('brygadyr-photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});return dbp}
 async function pPut(id,blob){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('p','readwrite');t.objectStore('p').put(blob,id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
-async function pGet(id){const d=await idb();return new Promise(res=>{const r=d.transaction('p').objectStore('p').get(id);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)})}
+async function pGet(id){const b=await pLocal(id);return b??(fetchBlob?await fetchBlob(id):b)}
+const pReq=async(f,w)=>{const d=await idb();return new Promise((res,rej)=>{const r=f(d.transaction('p',w?'readwrite':'readonly').objectStore('p'));r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},pKeys=()=>pReq(s=>s.getAllKeys()),pClear=()=>pReq(s=>s.clear(),1);
+async function pLocal(id){const d=await idb();return new Promise(res=>{const r=d.transaction('p').objectStore('p').get(id);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)})}
 async function pDel(id){const d=await idb();return new Promise(res=>{const t=d.transaction('p','readwrite');t.objectStore('p').delete(id);t.oncomplete=res;t.onerror=res})}
 const urls={};
 async function pUrl(id){if(urls[id])return urls[id];const b=await pGet(id);if(!b)return '';return urls[id]=URL.createObjectURL(b)}
@@ -1995,6 +2002,7 @@ function head(){
  $('sample').hidden=!S.sample;
 }
 function go(){
+ if(locked)return;
  view=location.hash.slice(1)||'shift';if(!['shift','site','mat','tabel','reports','more'].includes(view))view='shift';
  document.querySelectorAll('#tabs a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+view));
  ({shift:vShift,site:()=>SITE.vSite(),mat:vMat,tabel:vTabel,reports:vReports,more:vMore})[view]();head();
@@ -2204,7 +2212,7 @@ const isApp=()=>matchMedia('(display-mode: standalone)').matches||!!navigator.st
 function installCard(){
  const h='<div class="card" id="inst"><h3 style="margin-bottom:6px">Додаток для телефона й ПК</h3>',p=t=>`<p class="mut" style="margin:0 0 8px">${t}</p>`;
  if(window.claude)return h+p(`Відкрийте <a href="${APP_URL}" target="_blank" rel="noopener">${APP_URL.replace('https://','')}</a> у Chrome чи Edge і встановіть застосунок. Щоб перенести дані звідси, збережіть копію вище, а в додатку виберіть її в полі «Відновити з файлу».`)+'</div>';
- if(isApp())return h+p('Застосунок встановлено. Він працює без інтернету й оновлюється сам, коли ви відкриваєте його з мережею. На кожному пристрої дані свої: переносьте їх резервною копією.')+'</div>';
+ if(isApp())return h+p(`Застосунок встановлено. Він працює без інтернету й оновлюється сам, коли ви відкриваєте його з мережею. ${CR?.t?'Дані спільні для всіх учасників.':'На кожному пристрої дані свої: переносьте їх резервною копією.'}`)+'</div>';
  return h+p('Своя іконка, окреме вікно, робота без інтернету.')+(inst?'<button class="pri" id="insB" style="width:100%">Встановити</button>':p('<b>Телефон:</b> Chrome, меню ⋮ → «Додати на головний екран» → «Установити».')+p('<b>ПК:</b> Edge або Chrome, значок встановлення праворуч в адресному рядку.'))+'</div>';
 }
 /* ---------- видалення об'єкта ---------- */
@@ -2238,10 +2246,10 @@ function vMore(){
    <div class="grid2"><label>Уже в покритті ПД (для демонтажу)<input id="ob_ipd" inputmode="numeric"></label><label>Уже в покритті ПАГ<input id="ob_ipag" inputmode="numeric"></label></div>
    <button class="pri" id="ob_btn">Додати об'єкт</button></form></div>
 
- <div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">Дані зберігаються лише на цьому телефоні. Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
+ ${syncCard()}<div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">${CR?.t?'Дані є в спільній базі й на пристроях учасників.':'Дані зберігаються лише на цьому пристрої.'} Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
   <div class="row"><button id="bk" class="dark" style="flex:1">Зберегти копію</button><label style="flex:1;display:block"><span class="mut">Відновити з файлу</span><input type="file" id="bkIn" accept=".json,application/json"></label></div></div>
 
- <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 39</p>${installCard()}`;
+ <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 40</p>${installCard()}`;
  const o=S.org;
  [['o_brig','brig'],['o_vyk','vykonrob'],['o_unit','unit']].forEach(([i,k])=>$(i).oninput=e=>{o[k]=e.target.value;save();head()});
  $('o_sh').onchange=e=>{o.shiftH=num(e.target.value)||8;save()};$('o_rho').onchange=e=>{o.sandRho=num(e.target.value)||1.4;save()};
@@ -2250,13 +2258,14 @@ function vMore(){
  v.querySelectorAll('[data-oact]').forEach(b=>b.onclick=()=>{const x=obj(+b.dataset.oact);x.active=!x.active;save();vMore()});
  v.querySelectorAll('[data-oedit]').forEach(b=>b.onclick=()=>{const x=obj(+b.dataset.oedit);$('ob_id').value=x.id;$('ob_name').value=x.name;$('ob_type').value=x.type;$('ob_pd').value=x.needPD||'';$('ob_pag').value=x.needPAG||'';$('ob_sand').value=x.needSand||'';$('ob_ipd').value=x.initPD||'';$('ob_ipag').value=x.initPAG||'';$('ob_btn').textContent='Зберегти зміни';$('ob_name').focus()});
  v.querySelectorAll('[data-odel]').forEach(b=>b.onclick=()=>delObj(S.objects.find(o=>o.id===+b.dataset.odel)));
+ bindSync();
  $('insB')&&($('insB').onclick=async()=>{const q=inst;inst=null;await q.prompt();await q.userChoice;vMore()});
  $('obPdf').onchange=e=>{const fl=e.target.files[0];e.target.value='';/* той самий файл можна вибрати ще раз */SITE.fromPdf(fl)};
  $('fObj').onsubmit=e=>{e.preventDefault();const id=+$('ob_id').value,d={name:$('ob_name').value.trim(),type:$('ob_type').value,needPD:num($('ob_pd').value),needPAG:num($('ob_pag').value),needSand:num($('ob_sand').value),initPD:num($('ob_ipd').value),initPAG:num($('ob_ipag').value)};
   if(id)Object.assign(obj(id),d);else S.objects.push({id:uid(),active:true,...d});save();vMore();toast('Збережено')};
  $('bk').onclick=async()=>{if(await backup())vMore()};
  $('bkIn').onchange=e=>{const fl=e.target.files[0];if(!fl)return;fl.text().then(t=>{try{const d=JSON.parse(t);if(d.v!==1||!Array.isArray(d.shifts))throw 0;const D=d.shifts.map(s=>s.date).sort(),nf=Object.keys(d.files||{}).length;e.target.value='';
-  SITE.sheet(`<h3 style="margin:0 0 6px">Замінити журнал копією?</h3><p style="margin:0 0 6px">У копії: змін ${d.shifts.length}${D.length?' ('+dmy(D[0])+' – '+dmy(D[D.length-1])+')':''}, об'єктів ${(d.objects||[]).length}, фото й планів ${nf}.</p><p style="margin:0 0 12px">На телефоні зараз: змін ${S.shifts.length}, об'єктів ${S.objects.length}. Вони будуть замінені.</p><div class="row"><button id="no" class="pri" style="flex:1">Скасувати</button><button id="ok" style="flex:1">Замінити</button></div>`,()=>{(async()=>{const before=JSON.stringify(S);for(const [k,u] of Object.entries(d.files||{})){try{await pPut(k,u2b(u));delete urls[k]}catch(err){}}delete d.files;S=d;save();SITE.reset();go();toastUndo('Журнал відновлено',before)})()})}catch(err){toast('Це не файл копії журналу')}})};
+  SITE.sheet(`<h3 style="margin:0 0 6px">Замінити журнал копією?</h3><p style="margin:0 0 6px">У копії: змін ${d.shifts.length}${D.length?' ('+dmy(D[0])+' – '+dmy(D[D.length-1])+')':''}, об'єктів ${(d.objects||[]).length}, фото й планів ${nf}.</p><p style="margin:0 0 12px">На телефоні зараз: змін ${S.shifts.length}, об'єктів ${S.objects.length}. Вони будуть замінені${CR?.t?' <b>для всіх учасників спільної бази</b>':''}.</p><div class="row"><button id="no" class="pri" style="flex:1">Скасувати</button><button id="ok" style="flex:1">Замінити</button></div>`,()=>{(async()=>{const before=JSON.stringify(S);for(const [k,u] of Object.entries(d.files||{})){try{await pPut(k,u2b(u));delete urls[k]}catch(err){}}delete d.files;S=d;save();SITE.reset();go();toastUndo('Журнал відновлено',before)})()})}catch(err){toast('Це не файл копії журналу')}})};
 }
 $('clearSample').onclick=()=>{if($('clearSample').dataset.sure!=='1'){$('clearSample').dataset.sure='1';$('clearSample').textContent='Так, стерти приклад';return}S=blank();save();location.hash='#more';go();toast('Приклад стерто. Додайте бригаду й об\'єкт')};
 
@@ -2317,16 +2326,169 @@ async function excel(a,b,name){
 
 /* ================= монтаж ================= */
 const SITE=window.__siteModule({$,esc,num,f,today,save,toast,uid,obj,lib,pPut,pGet,pDel,saveFile,toPdf,XLSX_URL,getS:()=>S,cur,TYPES});
+/* ================= спільна база =================
+   Сервер зберігає лише зашифроване: ключ бази є тільки в учасників (передається в частині посилання після #, на сервер не йде).
+   Запис бази: org · p<id> працівник · s<id> зміна · o<id> об'єкт із планом · g<id> назва видаленого об'єкта.
+   Змінили двоє — зміни об'єднуються по полях і по елементах списків із id; те саме поле — лишається останнє надіслане. */
+const API=window.__api||'https://kurochky-app.onrender.com/api/brygada/',SK='brygadyr.sync',OFFLINE_DAYS=14;
+/* на сайті журнал відкривається лише учасникам; у вікні Claude й запасній копії — як раніше */
+const LOCK=window.__lock??location.host==='redhunter1.github.io';
+let CR=null,BASE=null,ckey=null,locked=false,syncT=0,running=null,again=false,syncSt={at:0,err:''},lastKey=0,down=0,blobSrv=null,blobAt=0;
+const readCR=()=>{try{CR=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){CR=null}},saveCR=()=>localStorage.setItem(SK,JSON.stringify(CR));
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)},ub64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const b64u=u=>b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const key=async()=>ckey||(ckey=await crypto.subtle.importKey('raw',ub64(CR.k),'AES-GCM',false,['encrypt','decrypt']));
+const pipe=async(u,T)=>new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(T)).arrayBuffer());
+async function encB(u,ad){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(ad)},await key(),u)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return b64(o)}
+async function decB(s,ad){const u=ub64(s);return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12),additionalData:new TextEncoder().encode(ad)},await key(),u.subarray(12)))}
+const enc=async(t,ad)=>encB(await pipe(new TextEncoder().encode(t),new CompressionStream('gzip')),ad),dec=async(s,ad)=>new TextDecoder().decode(await pipe(await decB(s,ad),new DecompressionStream('gzip')));
+class ApiErr extends Error{constructor(c){super(c);this.code=c}}
+async function api(op,d,ms=25000){
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);let r,j;
+ try{r=await fetch(API+op,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({t:CR?.t,...d}),signal:ac.signal,cache:'no-store'});j=await r.json()}catch(e){throw new ApiErr('net')}finally{clearTimeout(t)}
+ if(r.ok&&!j.error)return j;if(j.error==='revoked'&&CR?.t){await wipe();throw new ApiErr('revoked')}throw new ApiErr(j.error||'server');
+}
+const ERR={net:'Немає зв\'язку з базою',server:'Сервер бази тимчасово не відповідає',full:'У спільній базі закінчилося місце',size:'Запис завеликий для спільної бази',role:'Для цього немає прав',unknown:'Сервер не впізнав цей пристрій. Попросіть нове запрошення',invite:'Посилання вже використане або скасоване. Попросіть нове',expired:'Термін дії посилання минув. Попросіть нове',setup:'Посилання власника не підходить',used:'Базу вже створено. Попросіть запрошення з пристрою власника',bad:'Сервер не прийняв запит'};
+/* --- записи --- */
+function records(){
+ const m={};if(S.sample)return m;m.org=JSON.stringify(S.org);S.crew.forEach(x=>m['p'+x.id]=JSON.stringify(x));S.shifts.forEach(x=>m['s'+x.id]=JSON.stringify(x));S.objects.forEach(x=>m['o'+x.id]=JSON.stringify(x));(S.gone||[]).forEach(x=>m['g'+x.id]=JSON.stringify(x));return m;
+}
+const same=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b),isO=x=>x&&typeof x==='object'&&!Array.isArray(x),idArr=(...A)=>A.some(a=>a?.length)&&A.every(a=>a==null||Array.isArray(a)&&a.every(x=>isO(x)&&x.id!=null)),prim=(...A)=>A.every(a=>a==null||Array.isArray(a)&&a.every(x=>typeof x==='string'));
+/* b — спільний предок, m — моє, t — чуже */
+function merge3(b,m,t){
+ if(same(m,t)||same(t,b))return m;if(same(m,b))return t;
+ if(isO(m)&&isO(t)){const o={},B=isO(b)?b:{};for(const k of new Set([...Object.keys(t),...Object.keys(m)])){const v=k in m&&k in t?merge3(B[k],m[k],t[k]):k in m?(k in B&&same(m[k],B[k])?undefined:m[k]):(k in B&&same(t[k],B[k])?undefined:t[k]);if(v!==undefined)o[k]=v}return o}
+ if(Array.isArray(m)&&Array.isArray(t)&&idArr(b,m,t)){const I=a=>new Map((a||[]).map(x=>[x.id,x])),B=I(b),M=I(m),out=[];for(const x of t){const q=M.get(x.id),p=B.get(x.id);if(q)out.push(merge3(p,q,x));else if(!p||!same(x,p))out.push(x)}const T=I(t);for(const x of m)if(!T.has(x.id)&&(!B.has(x.id)||!same(x,B.get(x.id))))out.push(x);return out}
+ if(Array.isArray(m)&&Array.isArray(t)&&prim(b,m,t)){const B=new Set(b||[]),M=new Set(m),T=new Set(t);return [...t.filter(x=>M.has(x)||!B.has(x)),...m.filter(x=>!T.has(x)&&!B.has(x))]}
+ return m;
+}
+/* зміна в S без заміни самих об'єктів: на них посилаються відкриті вікна */
+function putRec(k,json){
+ const v=json==null?null:JSON.parse(json);if(k==='org'){if(v)S.org=v;return}
+ const n={p:'crew',s:'shifts',o:'objects',g:'gone'}[k[0]];if(!n)return;const A=S[n]=S[n]||[],id=+k.slice(1),i=A.findIndex(x=>x.id===id);
+ if(!v){if(i>=0)A.splice(i,1);if(k[0]==='s'&&S.cur===id)S.cur=null;return}
+ if(i<0){A.push(v);A.sort((a,b)=>a.id-b.id);return}
+ const o=A[i],st=o.site;Object.keys(o).forEach(q=>delete o[q]);Object.assign(o,v);if(st&&v.site){Object.keys(st).forEach(q=>delete st[q]);Object.assign(st,v.site);o.site=st}
+}
+const loadBase=async()=>BASE||(BASE=await pGet('sync-base')||{rev:0,m:{},r:{}}),storeBase=()=>pPut('sync-base',BASE);
+/* поки людина щось вводить, тягне чи тримає відкрите вікно, чужі зміни зачекають */
+function busy(){const a=document.activeElement;return down||!!document.querySelector('.sheet,.pvz')||/^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName||'')&&!/^(file|checkbox)$/.test(a.type)&&Date.now()-lastKey<8000||SITE.busy()}
+addEventListener('pointerdown',()=>down=1,true);['pointerup','pointercancel'].forEach(e=>addEventListener(e,()=>down=0,true));addEventListener('keydown',()=>lastKey=Date.now(),true);addEventListener('input',()=>lastKey=Date.now(),true);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function pull(first){
+ await loadBase();let ch=false;
+ for(let more=true;more;){
+  const j=await api('pull',{since:BASE.rev},first?6000:25000);CR.ok=Date.now();if(CR.role!==j.me.role)CR.role=j.me.role;saveCR();more=!!j.more;
+  const R=[];for(const r of j.recs)if(BASE.r[r.k]!==r.rev)R.push([r.k,r.rev,r.d==null?null:await dec(r.d,r.k)]);
+  while(R.length&&!first&&busy())await sleep(700);
+  if(R.length){const L=records(),sites=[];/* звідси й до save — без пауз */
+   for(const [k,rev,t] of R){const m=L[k],b=BASE.m[k],v=CR.role==='viewer';let a;
+    if(v||m===b||m===undefined)a=t;else if(t===null){delete BASE.m[k];BASE.r[k]=rev;continue}else a=JSON.stringify(merge3(b?JSON.parse(b):undefined,JSON.parse(m),JSON.parse(t)));
+    if(a!==(m??null)){putRec(k,a);ch=true;if(k[0]==='o')sites.push(+k.slice(1))}
+    if(t===null)delete BASE.m[k];else BASE.m[k]=t;BASE.r[k]=rev}
+   if(ch){S.sample=false;saveLocal();SITE.remote(sites)}}
+  BASE.rev=j.rev;if(j.recs.length)await storeBase();
+ }
+ if(ch&&!first&&!locked){const y=scrollY;go();scrollTo(0,y)}return ch;
+}
+async function push(){
+ if(CR.role==='viewer')return false;const L=records(),C=[...new Set([...Object.keys(L),...Object.keys(BASE.m)])].filter(k=>L[k]!==BASE.m[k]);let clash=false;
+ for(let i=0;i<C.length;){const items=[],sent=[];let size=0;while(i<C.length&&items.length<200&&(size<2e6||!items.length)){const k=C[i++],v=L[k]??null,d=v===null?null:await enc(v,k);items.push({k,base:BASE.r[k]||0,d});sent.push(v);size+=d?.length||0}
+  const j=await api('push',{items},60000);j.items.forEach((x,n)=>{if(x.conflict)clash=true;else{if(sent[n]===null)delete BASE.m[x.k];else BASE.m[x.k]=sent[n];BASE.r[x.k]=x.rev}});await storeBase()}
+ return clash;
+}
+/* --- креслення й фото: на сервер ідуть зашифровані, на інший пристрій — коли потрібні та у фоні. Самі PDF проєктів не передаються --- */
+const isBlob=k=>/^(bg|ls|fp|p\d)/.test(k),refs=()=>[...new Set([...S.shifts.flatMap(s=>s.photos||[]),...S.objects.flatMap(o=>{const t=o.site||{};return [t.bg?.key,...(t.fp||[]).map(p=>p.key),...(t.zones||[]).flatMap(z=>Object.values(z.sheets||{}).map(b=>b.key))]})].filter(k=>k&&isBlob(k)))];
+const got={};
+fetchBlob=k=>{if(!CR?.t||locked||!isBlob(k)||!navigator.onLine)return null;return got[k]||(got[k]=(async()=>{try{const j=await api('blob-get',{k},60000);if(!j.d)return null;const u=await decB(j.d,k),i=u.indexOf(0),b=new Blob([u.subarray(i+1)],{type:new TextDecoder().decode(u.subarray(0,i))});await pPut(k,b);return b}catch(e){return null}finally{delete got[k]}})())};
+async function blobs(){
+ const R=refs(),miss=[];if(!R.length&&!blobSrv)return;const local=new Set(await pKeys());for(const k of R)if(!local.has(k))miss.push(k);
+ if(!blobSrv||miss.length&&Date.now()-blobAt>30000){const j=await api('blobs',{});blobSrv=j.list;blobAt=Date.now();
+  if(CR.role==='owner'&&!S.sample){const used=new Set(R),old=Object.keys(blobSrv).filter(k=>!used.has(k)&&j.now-blobSrv[k]>14*86400).slice(0,400);if(old.length){await api('blob-del',{keys:old});old.forEach(k=>delete blobSrv[k])}}}
+ if(CR.role!=='viewer')for(const k of R)if(!(k in blobSrv)&&local.has(k)){const b=await pLocal(k);if(!b||b.size>5.8e6)continue;const h=new TextEncoder().encode(b.type||'image/jpeg'),d=new Uint8Array(await b.arrayBuffer()),u=new Uint8Array(h.length+1+d.length);u.set(h);u.set(d,h.length+1);await api('blob-put',{k,d:await encB(u,k)},120000);blobSrv[k]=Date.now()/1000}
+ for(const k of miss)if(k in blobSrv&&await fetchBlob(k))SITE.blob(k);
+}
+/* один обмін: забрати, об'єднати, надіслати */
+function sync(){
+ if(!CR?.t||locked)return Promise.resolve();if(running){again=true;return running}
+ return running=(async()=>{try{for(let n=0;n<5;n++){again=false;await pull();if(!await push()&&!again)break}await blobs();syncSt={at:Date.now(),err:''}}catch(e){syncSt.err=e.code||'server';if(!e.code)console.error('SYNC',e)}finally{running=null;net();syncLine();if(again)touch()}})();
+}
+function touch(){if(!CR?.t)return;clearTimeout(syncT);syncT=setTimeout(sync,2500)}
+onSave=touch;
+setInterval(()=>{if(CR?.t&&!locked&&document.visibilityState==='visible'&&navigator.onLine)sync()},15000);
+document.addEventListener('visibilitychange',()=>{if(CR?.t&&!locked)sync()});addEventListener('online',()=>{if(CR?.t&&$('lock'))gate();else sync()});
+/* друга вкладка того самого пристрою */
+addEventListener('storage',e=>{if(e.key===SK){location.reload();return}if(e.key!==KEY||!e.newValue||busy())return;try{S=JSON.parse(e.newValue);BASE=null;SITE.reset();go()}catch(x){}});
+/* --- доступ --- */
+async function wipe(){
+ clearTimeout(syncT);CR={revoked:1};saveCR();ckey=BASE=null;try{localStorage.removeItem(KEY);await pClear()}catch(e){}S=blank();lockScreen('revoked');
+}
+function lockScreen(why,html){
+ locked=true;$('sheet')?.remove();document.querySelectorAll('.pvz').forEach(x=>x.remove());$('view').innerHTML='';let d=$('lock');if(!d){d=document.createElement('div');d.id='lock';d.setAttribute('role','dialog');d.style.cssText='position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto;display:grid;place-items:center;padding:24px';document.body.append(d)}
+ const T={revoked:['Доступ закрито','Власник видалив цей пристрій зі спільної бази. Дані журналу з нього стерто.'],none:['Журнал лише для учасників','Щоб відкрити його, перейдіть за посиланням-запрошенням від власника на цьому пристрої.'],stale:['Потрібно підтвердити доступ',`Пристрій не зв'язувався з базою понад ${OFFLINE_DAYS} днів. Увімкніть інтернет, і журнал відкриється. Дані збережено.`],wait:['Перевіряю доступ…','']}[why]||['',''];
+ d.innerHTML=`<div style="max-width:420px;width:100%"><img src="icon.svg" alt="" width="64" height="64"><h2 style="font-size:24px;margin:14px 0 8px">${T[0]}</h2><p style="margin:0 0 14px">${T[1]}</p>${why==='stale'?'<button class="pri" id="lkr" style="width:100%">Перевірити зараз</button>':''}${html||''}</div>`;$('lkr')&&($('lkr').onclick=()=>gate());return d;
+}
+function unlock(){locked=false;$('lock')?.remove()}
+/* true — можна показувати журнал */
+async function gate(){
+ readCR();const h=location.hash.match(/^#(join|new)=(.+)$/);if(h&&!window.claude){joinScreen(h[1],h[2]);return false}
+ if(CR?.revoked&&!CR.t){lockScreen('revoked');return false}
+ if(!CR?.t){if(LOCK){lockScreen('none');return false}return true}
+ if(navigator.onLine){lockScreen('wait');try{await pull(true);syncSt.at=Date.now()}catch(e){if(e.code==='revoked')return false;syncSt.err=e.code||'server'}}
+ if(!CR?.t)return false;if(Date.now()-(CR.ok||0)>OFFLINE_DAYS*864e5){lockScreen('stale');return false}
+ unlock();net();go();sync();return false;
+}
+const hasLocal=()=>!S.sample&&(S.objects.length||S.shifts.length||S.crew.length);
+/* нові номери для даних, які додаються до чужої бази */
+function reId(){const M={},n=x=>x==null?x:M[x]??(M[x]=uid());S.crew.forEach(p=>p.id=n(p.id));S.objects.forEach(o=>o.id=n(o.id));(S.gone||[]).forEach(o=>o.id=n(o.id));S.shifts.forEach(s=>{s.id=n(s.id);s.objId=n(s.objId);s.crew.forEach(c=>c.id=n(c.id))});S.objects.forEach(o=>o.site?.slabs?.forEach(x=>{if(x.laid?.s)x.laid.s=n(x.laid.s)}));S.cur=S.cur==null?null:n(S.cur)}
+function joinScreen(kind,code){
+ const clean=()=>history.replaceState(null,'',location.pathname+'#shift'),old=CR?.t&&!CR.revoked;
+ if(old){clean();unlock();toast('Цей пристрій уже підключено до спільної бази',4000);gate();return}
+ const L=hasLocal(),mk=kind==='new',[space,inv,k]=code.split('.');
+ const d=lockScreen('',`<h2 style="font-size:24px;margin:0 0 8px">${mk?'Створити спільну базу':'Запрошення до «Журналу бригадира»'}</h2><p style="margin:0 0 12px">${mk?'Цей пристрій стане власником: ви додаватимете й видалятимете учасників. Дані шифруються на пристрої.':'Записи, плани й фото будуть спільні з іншими учасниками. Власник може будь-коли закрити вам доступ, тоді дані з цього пристрою зітруться.'}</p>
+ ${mk?'<label>Ваше ім\'я<input id="jn" maxlength="60" autocomplete="name"></label>':''}${L?(mk?'<p class="mut" style="margin:10px 0 0">Журнал із цього пристрою стане початком спільної бази.</p>':`<p style="margin:0 0 4px">На цьому пристрої вже є свої записи:</p><label style="display:flex;flex-direction:row;gap:10px;align-items:center;min-height:44px;color:var(--ink)"><input type="radio" name="jm" value="rep" checked style="width:22px;min-height:22px;flex:none">Замінити їх спільною базою</label><label style="display:flex;flex-direction:row;gap:10px;align-items:center;min-height:44px;color:var(--ink)"><input type="radio" name="jm" value="add" style="width:22px;min-height:22px;flex:none">Додати їх до спільної бази</label><button id="jb" style="width:100%;margin-top:6px">Спершу зберегти копію</button>`):''}
+ <button class="pri" id="jo" style="width:100%;margin-top:14px">${mk?'Створити':'Приєднатися'}</button><p id="je" role="alert" style="color:var(--bad);margin:10px 0 0"></p>`);
+ $('jb')&&($('jb').onclick=()=>backup());
+ $('jo').onclick=async()=>{const b=$('jo'),say=t=>{$('je').textContent=t;b.disabled=false},add=mk||d.querySelector('[name=jm]:checked')?.value==='add';b.disabled=true;$('je').textContent='';
+  try{ckey=null;if(mk){const nm=$('jn').value.trim();if(!nm)return say('Впишіть своє ім\'я');CR={k:b64u(crypto.getRandomValues(new Uint8Array(32)))};const j=await api('new',{setup:code,name:await enc(nm,'name')});CR={...CR,...j,name:nm,ok:Date.now()}}
+   else{if(!space||!inv||!k||ub64(k).length!==32)return say('Посилання неповне. Скопіюйте його ще раз цілком');CR={k};const j=await api('join',{space,invite:inv});CR={k,...j,name:await dec(j.name,'name'),ok:Date.now()}}
+   saveCR();if(!add&&!mk||S.sample||CR.role==='viewer')S=blank();else if(!mk)reId();
+   /* своє «Загальне» новачок не нав'язує: береться спільне */BASE={rev:0,m:mk?{}:{org:JSON.stringify(S.org)},r:{}};await storeBase();saveLocal();clean();SITE.reset();
+   await pull(true).catch(e=>{if(e.code==='revoked')throw e});unlock();net();go();toast(mk?'Спільну базу створено. Додайте учасників у «Ще»':'Готово: журнал спільний',4500);sync();
+  }catch(e){if(!CR?.t)CR=null;ckey=null;say(ERR[e.code]||ERR.server)}};
+}
+/* --- картка в «Ще» --- */
+const ROLE={owner:'власник',editor:'вносить зміни',viewer:'лише перегляд'};
+const syncText=()=>!navigator.onLine?'Без мережі: зміни підуть, щойно з\'явиться інтернет.':syncSt.err?(ERR[syncSt.err]||ERR.server)+'. Зміни збережено тут, спробую ще раз.':syncSt.at?'Синхронізовано о '+new Date(syncSt.at).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+'.':'Синхронізую…';
+function syncLine(){const e=$('syl');if(e)e.textContent=syncText()}
+function syncCard(){
+ if(!CR?.t)return '';return `<div class="card" id="syn"><div class="ch"><h3>Спільна база</h3><span class="mut">${esc(CR.name||'')} · ${ROLE[CR.role]}</span></div><p class="mut" id="syl" role="status" style="margin:0 0 8px">${syncText()}</p>
+ ${CR.role==='viewer'?'<p style="margin:0">У вас лише перегляд: зміни з цього пристрою нікуди не надсилаються.</p>':''}${CR.role==='owner'?`<div class="items" id="syM"><p class="mut" style="margin:0">Завантажую учасників…</p></div><form class="add" id="syF"><input id="sy_n" placeholder="Ім'я учасника" maxlength="60" required aria-label="Ім'я учасника"><select id="sy_r" aria-label="Права"><option value="editor">Вносить зміни</option><option value="viewer">Лише перегляд</option><option value="owner">Мій інший пристрій (повні права)</option></select><button class="pri">Додати учасника</button></form>`:''}</div>`;
+}
+async function drawMembers(){
+ const box=$('syM');if(!box)return;let j;try{j=await api('members',{})}catch(e){if($('syM'))$('syM').innerHTML=`<p class="mut" style="margin:0">${ERR[e.code]||ERR.server}. Список учасників видно лише з мережею.</p>`;return}
+ const L=[];for(const m of j.list)L.push({...m,n:await dec(m.name,'name').catch(()=>'?')});if(!$('syM'))return;const ago=t=>{const d=(Date.now()/1000-t)/3600;return d<2?'щойно на зв\'язку':d<48?`був на зв'язку ${Math.round(d)} год тому`:`був на зв'язку ${Math.round(d/24)} дн. тому`};
+ $('syM').innerHTML=L.map(m=>`<div class="it" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(m.n)}</b><div class="mut">${ROLE[m.role]}${m.me?' · цей пристрій':m.joined?' · '+ago(m.seen):m.expires<Date.now()/1000?' · посилання прострочене':' · ще не приєднався'}</div></div>${m.me?'':`<button class="sm" data-mdel="${m.id}" style="color:var(--bad)">Видалити</button>`}</div>`).join('')+`<p class="mut" style="margin:8px 0 0">Креслення й фото займають ${f(j.used/1e6,0)} з ${f(j.max/1e6,0)} МБ.</p>`;
+ $('syM').querySelectorAll('[data-mdel]').forEach(b=>b.onclick=()=>{const m=L.find(x=>x.id===b.dataset.mdel);SITE.sheet(`<h3 style="margin:0 0 6px">Видалити «${esc(m.n)}»?</h3><p style="margin:0 0 10px">${m.joined?'Журнал на його пристрої закриється, дані з нього зітруться, щойно той вийде в мережу. Записи, які він вніс, лишаться.':'Посилання-запрошення перестане діяти.'}</p><div class="row"><button id="no" class="pri" style="flex:1">Скасувати</button><button id="ok" style="flex:1;color:var(--bad)">Видалити</button></div>`,()=>{api('remove',{id:m.id}).then(()=>{toast(`«${m.n}» видалено`);drawMembers()}).catch(e=>toast(ERR[e.code]||ERR.server))})});
+}
+function bindSync(){
+ if(!$('syn'))return;drawMembers();$('syF')&&($('syF').onsubmit=async e=>{e.preventDefault();const n=$('sy_n').value.trim(),role=$('sy_r').value;if(!n)return;const b=e.target.querySelector('button');b.disabled=true;
+  try{const j=await api('invite',{name:await enc(n,'name'),role});inviteSheet(n,`${window.__lock===undefined?APP_URL:location.origin+location.pathname}#join=${CR.space}.${j.invite}.${CR.k}`);$('sy_n').value='';drawMembers()}catch(x){toast(ERR[x.code]||ERR.server,4000)}b.disabled=false});
+}
+function inviteSheet(n,url){
+ SITE.sheet(`<h3 style="margin:0 0 6px">Запрошення для «${esc(n)}»</h3><p style="margin:0 0 8px">Надішліть це посилання лише цій людині. Воно спрацює один раз, на одному пристрої, протягом 7 днів. Удруге показати його не можна.</p><textarea id="inu" readonly aria-label="Посилання" style="font-size:13px;word-break:break-all">${esc(url)}</textarea><div class="row" style="margin-top:10px"><button class="pri" id="ok" style="flex:1">${navigator.share?'Надіслати':'Скопіювати'}</button>${navigator.share?'<button id="inc" style="flex:1">Скопіювати</button>':''}<button id="no">Закрити</button></div>`,()=>{if(navigator.share)navigator.share({title:'Журнал бригадира',url}).catch(()=>{});else copy();return false});
+ const copy=async()=>{try{await navigator.clipboard.writeText(url);toast('Посилання скопійовано')}catch(e){$('inu').select();toast('Виділено: скопіюйте вручну')}};$('inc')&&($('inc').onclick=copy);
+}
 /* ================= старт ================= */
 function load(d){
  if(d&&d.v===1&&Array.isArray(d.shifts)){S=d;return}
  try{const x=JSON.parse(localStorage.getItem(KEY)||'null');if(x&&x.v===1){S=x;return}}catch(e){}
  if(window.claude)sample();else S=blank();save();
 }
-function net(){const on=navigator.onLine;$('net').textContent=on?'онлайн':'без мережі';$('net').hidden=on;$('net').classList.toggle('off',!on)}
+function net(){const on=navigator.onLine,bad=on&&CR?.t&&syncSt.err;$('net').textContent=on?(bad?'немає зв\'язку з базою':'онлайн'):'без мережі';$('net').hidden=on&&!bad;$('net').classList.toggle('off',!on||!!bad)}
 addEventListener('online',net);addEventListener('offline',net);
-addEventListener('hashchange',go);
-function start(d){load(d&&d.S);net();go();if(!window.claude)try{navigator.storage?.persist?.().catch(()=>{})}catch(e){}}
+addEventListener('hashchange',()=>{if(/^#(join|new)=/.test(location.hash))gate();else go()});
+function start(d){load(d&&d.S);net();if(window.claude)go();else gate().then(ok=>ok&&go());if(!window.claude)try{navigator.storage?.persist?.().catch(()=>{})}catch(e){}}
 window.claude?.hot?.snapshot?.(()=>({S}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 if('serviceWorker' in navigator&&!window.claude&&window.isSecureContext){navigator.serviceWorker.register('sw.js').catch(()=>{})}
