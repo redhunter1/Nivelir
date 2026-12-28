@@ -64,6 +64,16 @@
    ]
   },
   {
+   "name": "Карта",
+   "url": "./index.html#map",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
    "name": "Звіти",
    "url": "./index.html#reports",
    "icons": [
