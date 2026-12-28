@@ -1,6 +1,6 @@
 // Офлайн-кеш. Після зміни файлів збільште номер версії.
-const CACHE = 'nivelir-v13';
-const FILES = ['./', './index.html', './manifest.webmanifest',
+const CACHE = 'nivelir-v14';
+const FILES = ['./', './index.html', './nivelir.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
