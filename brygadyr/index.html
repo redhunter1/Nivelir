@@ -1160,6 +1160,24 @@ const fBase=z=>layerTop(z,z.layers.length);
 const layerLabel=(z,L)=>{const top=layerTop(z,L);return {no:z.layers.length-L,bot:+(top-fT(z)).toFixed(3),top}};
 const groundRel=s=>{const m=s.p.groundManual;if(m!==''&&m!=null)return num(m);const v=survey(s);return v.length?idw(v,0,0):null};
 function foundSand(z){const G=fGaps(z),n=G.length,B=bboxOf(z.layers[n-1]);let v=(B.w+2)*(B.h+2)*G[n-1];for(let i=0;i<n-1;i++)v+=z.layers[i].reduce((a,r)=>a+r.w*r.h,0)*G[i];return v}
+/* монолітні ділянки: типово засипають піском на товщину плити; s.p.monoC=1 — бетон за проєктом */
+const monoSand=s=>!num(s.p.monoC);
+function monoParts(s){
+ const R=[],by={};gapsTop(s).mono.runs.forEach(([x,y,w])=>{const t=PL[zoneAt(s,x+w/2,y+RC/2)?.type||'PD'].t;by[t]=(by[t]||0)+w*RC});for(const t in by)R.push({L:0,a:by[t],h:+t});
+ s.zones.filter(z=>z.found).forEach(z=>z.layers.forEach((_,i)=>{const a=gapsTop(s,i+1).mono.area;if(a)R.push({L:i+1,z,a,h:fT(z)})}));return R;
+}
+/* пісок по рядках: L — 0 майданчик, 1…n шари основи згори; a — площа, h — товщина, v — щільний об'єм. Під плитами — разом із монолітними ділянками */
+function sandParts(s){
+ const M=monoParts(s),R=[],mono=(P,L)=>P.forEach(m=>monoSand(s)&&R.push({L,mono:1,t:'Засипка монолітних ділянок',a:m.a,h:m.h}));
+ const pl=slabs(s).filter(x=>!x.L).reduce((a,x)=>a+PL[x.t].L*PL[x.t].B,0),m0=M.filter(m=>!m.L);if(pl){R.push({L:0,t:'Під плити й монолітні ділянки',a:pl+m0.reduce((a,m)=>a+m.a,0),h:num(s.p.sand)});mono(m0,0)}
+ s.zones.filter(z=>z.found).forEach(z=>{const G=fGaps(z),n=G.length;for(let i=n-1;i>=0;i--){const no=n-i;
+  if(i===n-1){const B=bboxOf(z.layers[i]);R.push({L:n,t:`Подушка під шар 1, ${f(B.w+2,1)}×${f(B.h+2,1)} м`,a:(B.w+2)*(B.h+2),h:G[i]})}else if(G[i])R.push({L:i+1,t:`Просипка під шар ${no}`,a:z.layers[i].reduce((a,r)=>a+r.w*r.h,0),h:G[i]});
+  mono(M.filter(m=>m.z===z&&m.L===i+1),i+1)}});
+ return R.filter(r=>r.a>0&&r.h>0).map(r=>({...r,v:r.a*r.h}));
+}
+const sandRho=()=>num(getS().org.sandRho)||1.4;
+/* сума: щільний об'єм, привізний із запасом на ущільнення, вага привізного */
+const sandSum=(s,R)=>{const v=R.reduce((a,r)=>a+r.v,0),q=v*(1+num(s.p.k)/100);return {v,q,m:q*sandRho()}};
 function foundLev(s,z,tgt){
  const G=fGaps(z),n=z.layers.length,base=fBase(z),g=groundRel(s),dep=g==null?null:g-base,B=bboxOf(z.layers[n-1]),a=B.w+2,b=B.h+2;
  let vol=null,A2=0,B2=0;if(dep!=null&&dep>0){A2=a+1.2*dep;B2=b+1.2*dep;const am=(a+A2)/2,bm=(b+B2)/2;vol=dep/6*(a*b+4*am*bm+A2*B2)}
@@ -2109,7 +2127,7 @@ const blobUrl=async k=>{const b=k&&await pGet(k);return b?URL.createObjectURL(b)
 async function planPage(o,s,L,opt){
  const z=fZone(s),A=slabs(s).filter(x=>L?x.L===L:inLay(s,x,0)),Z=s.zones.filter(q=>!q.found),PP=L?layPolys(s,L):Z.map(zPoly),pts=PP.concat(A.map(x=>corners(toPlan(s,x)))).flat();if(!pts.length)return null;
  const X=pts.map(p=>p[0]),Y=pts.map(p=>p[1]),bx={x:Math.min(...X),y:Math.min(...Y)};bx.w=Math.max(...X)-bx.x;bx.h=Math.max(...Y)-bx.y;
- const [pw,ph,k]=PFM[opt.fmt],HD=17,FT=23,M=10,fitN=(w,h)=>{const need=Math.max((bx.w+4)*1000/(w-2*M),(bx.h+4)*1000/(h-HD-FT-M));return PSC.find(n=>n>=need)||Math.ceil(need/1000)*1000},nl=fitN(pw,ph),np=fitN(ph,pw),[W,H,N]=np<nl?[ph,pw,np]:[pw,ph,nl];
+ const [pw,ph,k]=PFM[opt.fmt],HD=17,FT=29,M=10,fitN=(w,h)=>{const need=Math.max((bx.w+4)*1000/(w-2*M),(bx.h+4)*1000/(h-HD-FT-M));return PSC.find(n=>n>=need)||Math.ceil(need/1000)*1000},nl=fitN(pw,ph),np=fitN(ph,pw),[W,H,N]=np<nl?[ph,pw,np]:[pw,ph,nl];
  const c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(k,k);/* далі — міліметри аркуша */
  const m=1000/N,ox=W/2-(bx.x+bx.w/2)*m,oy=HD+(H-HD-FT)/2-(bx.y+bx.h/2)*m,at=p=>[ox+p[0]*m,oy+p[1]*m],path=P=>{g.beginPath();P.forEach((p,i)=>{const q=at(p);i?g.lineTo(...q):g.moveTo(...q)});g.closePath()};
  const poly=(P,fill,al,st,lw,dash)=>{path(P);if(fill){g.globalAlpha=al;g.fillStyle=fill;g.fill();g.globalAlpha=1}if(st){g.strokeStyle=st;g.lineWidth=lw;g.setLineDash(dash||[]);g.stroke();g.setLineDash([])}};
@@ -2130,15 +2148,35 @@ async function planPage(o,s,L,opt){
  /* габарити: шар — увесь, майданчик — ділянка навколо гирла */
  {const R=L?[...PP,...A.map(x=>corners(toPlan(s,x)))].flat():(Z.map(zPoly).filter(P=>pip(P,0,0)).sort((a,b)=>polyArea(b)-polyArea(a))[0]||PP.flat()),x0=Math.min(...R.map(p=>p[0])),x1=Math.max(...R.map(p=>p[0])),y0=Math.min(...R.map(p=>p[1])),y1=Math.max(...R.map(p=>p[1])),[a,b]=at([x0,y0]),[c2,d]=at([x1,y1]),y=Math.max(HD+3,b-2),x=Math.max(M/2+3,a-2);g.strokeStyle='#10223a';g.lineWidth=.2;g.beginPath();g.moveTo(a,y);g.lineTo(c2,y);g.moveTo(x,b);g.lineTo(x,d);for(const v of [a,c2]){g.moveTo(v,y-1);g.lineTo(v,y+1)}for(const v of [b,d]){g.moveTo(x-1,v);g.lineTo(x+1,v)}g.stroke();text(f(x1-x0,1)+' м',(a+c2)/2,y-.8,3,'center',500);g.save();g.translate(x-.8,(b+d)/2);g.rotate(-Math.PI/2);text(f(y1-y0,1)+' м',0,0,3,'center',500);g.restore()}
  /* заголовок і підпис */
- const lb=L&&layerLabel(z,L-1),ttl=L?`Основа під верстат. Шар ${lb.no}: низ ${f(lb.bot,3,1)}, верх ${f(lb.top,3,1)}`:'Розкладка плит майданчика'+(merged(s)?` і шару ${z.layers.length} основи (0,000)`:''),org=getS().org,fitT=(t,w,sz,wt)=>{g.font=`${wt} ${sz}px Inter, Arial, sans-serif`;while(t.length>4&&g.measureText(t).width>w)t=t.slice(0,-2).trimEnd()+'…';return t};
+ const lb=L&&layerLabel(z,L-1),ttl=L?`Основа під верстат. Шар ${lb.no}: низ ${f(lb.bot,3,1)}, верх ${f(lb.top,3,1)}`:'Розкладка плит майданчика'+(merged(s)?` і шару ${z.layers.length} основи (0,000)`:''),org=getS().org,fitT=(t,w,sz,wt)=>{g.font=`${wt} ${sz}px Inter, Arial, sans-serif`;while(t.length>4&&g.measureText(t).width>w)t=t.slice(0,-2).trimEnd()+'…';return t},fitS=(t,w)=>{g.fs=3.5;while(g.fs>2){g.font=`600 ${g.fs}px Inter, Arial, sans-serif`;if(g.measureText(t).width<=w)break;g.fs-=.1}return t};
  text(fitT(o.name,W-2*M-32,5.4,700),M,8.5,5.4,'left',700);text(fitT(ttl,W-2*M-32,3.8,500),M,14,3.8,'left',500);text(today().split('-').reverse().join('.'),W-M,8.5,3.6,'right');text('М 1:'+N,W-M,14,4,'right',700);
  const F=H-FT,cnt=t=>{const B=A.filter(x=>x.t===t),n=B.filter(x=>x.laid).length;return [B.length,n]},LG=[];g.strokeStyle='#10223a';g.lineWidth=.3;g.beginPath();g.moveTo(M,F+1);g.lineTo(W-M,F+1);g.stroke();
  for(const [t,n,col] of [['PAG',L?fPN(z)+' (6×2)':'6×2 (ПАГ)','#2fb36a'],['PD','3×1,5 (ПД)','#4fb3e8']]){const [a,l]=cnt(t);if(a)LG.push([col,.45,`${n}: ${a} шт${opt.laid&&l?`, покладено ${l}`:''}`])}
- if(opt.laid&&A.some(x=>x.laid))LG.push(['#ff7a1a',.65,'покладено']);if(mono>=.05)LG.push(['#c4320a',.4,`моноліт ${f(mono,1)} м²`]);if(cuts(s).some(q=>q.kind==='shaft'))LG.push(['#6b4fc0',.3,L||!cuts(s).some(q=>q.kind!=='shaft'&&q.kind!=='base'&&!q.bx)?'шахта':'шахта, жолоби']);
+ if(opt.laid&&A.some(x=>x.laid))LG.push(['#ff7a1a',.65,'покладено']);if(mono>=.05)LG.push(['#c4320a',.4,`моноліт ${f(mono,1)} м²${monoSand(s)?', засипати піском':''}`]);if(cuts(s).some(q=>q.kind==='shaft'))LG.push(['#6b4fc0',.3,L||!cuts(s).some(q=>q.kind!=='shaft'&&q.kind!=='base'&&!q.bx)?'шахта':'шахта, жолоби']);
  let lx=M,ly=F+6.5;for(const [col,al,t] of LG){g.font='400 3.3px Inter, Arial, sans-serif';const w=g.measureText(t).width+11;if(lx+w>W-M){lx=M;ly+=5}g.globalAlpha=al;g.fillStyle=col;g.fillRect(lx,ly-2.8,4.5,3.2);g.globalAlpha=1;g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(lx,ly-2.8,4.5,3.2);text(t,lx+6,ly,3.3);lx+=w}
+ {const R=sandParts(s),Q=R.filter(r=>r.L===L),t=sandLine(s,Q),all=!L&&z?sandSum(s,R):null;if(Q.length)text(fitS((L?B0(Q)?'Пісок під цей шар':'Пісок у цей шар':z?'Пісок на майданчик без основи':'Пісок')+': '+t+(all?`. Разом з основою ${f(all.q,1)} м³, ${f(all.m,1)} т`:''),W-2*M),M,F+17,g.fs,'left',600)}
  const yb=H-6,bar=[1,2,5,10,20,50].filter(v=>v*m<=45).pop()||1;for(let i=0;i<4;i++){g.fillStyle=i%2?'#fff':'#10223a';g.fillRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5);g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5)}text(bar+' м',M+bar*m+1.5,yb,3.2);
  text(`Бригадир ${org.brig||''} ____________     Виконроб ${org.vykonrob||''} ____________`,W-M,yb,3.3,'right');
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9)),pg={blob,w:c.width,h:c.height,W,H,N,L,n:A.length};c.width=c.height=0;return pg;
+}
+const B0=R=>R.some(r=>!r.mono);
+const sandLine=(s,R)=>{const q=sandSum(s,R),B=R.filter(r=>!r.mono);return `${B.length?(R[0].L?'':'шар ')+B.map(r=>f(r.h*100,1)).join(' і ')+' см, ':''}${R.some(r=>r.mono)?B.length?'із засипкою моноліту, ':'засипка моноліту, ':''}${f(q.v,1)} м³ щільного, привезти ${f(q.q,1)} м³, ${f(q.m,1)} т`};
+/* відомість піску: окремий аркуш */
+async function sandPage(o,s,opt){
+ const R=sandParts(s);if(!R.length)return null;const [H,W,k]=PFM[opt.fmt],u=W/210,c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(k*u,k*u);/* далі — міліметри А4 */
+ const M=12,X=[M,104,124,144,170,198],kz=1+num(s.p.k)/100,rho=sandRho(),z=fZone(s),n=z?.layers.length||0,fnt=(sz,wt)=>g.font=`${wt} ${sz}px Inter, Arial, sans-serif`,text=(t,x,y,sz,al,wt,col)=>{fnt(sz,wt||400);g.textAlign=al||'left';g.fillStyle=col||'#10223a';g.fillText(t,x,y)},line=(y,w)=>{g.strokeStyle='#10223a';g.lineWidth=w;g.beginPath();g.moveTo(M,y);g.lineTo(198,y);g.stroke()};
+ const wrap=(t,w,sz,wt)=>{fnt(sz,wt||400);const L=[''];for(const q of String(t).split(' ')){const a=L[L.length-1],b=a?a+' '+q:q;if(a&&g.measureText(b).width>w)L.push(q);else L[L.length-1]=b}return L};
+ let y=16;for(const t of wrap(o.name,150,5.4,700)){text(t,M,y,5.4,'left',700);y+=6.5}text(today().split('-').reverse().join('.'),198,16,3.6,'right');text('Потреба піску',M,y+1,4.6,'left',600);y+=11;
+ const hd=[['Площа,','м²'],['Шар,','см'],['Щільний,','м³'],['Привезти,','м³'],['Вага,','т']];text('Куди',M,y,3.4,'left',600);hd.forEach((h,i)=>h.forEach((t,j)=>text(t,X[i+1],y+j*4,3.4,'right',600)));y+=6.5;line(y,.35);
+ const row=(t,v,wt)=>{const L=wrap(t,72,3.6,wt);y+=5.5;L.forEach((q,i)=>text(q,M,y+i*4.4,3.6,'left',wt));v.forEach((q,i)=>text(q,X[i+1],y,3.6,'right',wt));y+=(L.length-1)*4.4+2.2;line(y,.1)};
+ const sect=(t,Q)=>{if(!Q.length)return;y+=7;text(t,M,y,3.8,'left',700);y+=1.5;line(y,.2);Q.forEach(r=>row(r.t,[f(r.a,1),f(r.h*100,1),f(r.v,1),f(r.v*kz,1),f(r.v*kz*rho,1)]));const q=sandSum(s,Q);if(Q.length>1)row('Разом',['','',f(q.v,1),f(q.q,1),f(q.m,1)],600)};
+ sect('Майданчик',R.filter(r=>!r.L));
+ if(z){const F=R.filter(r=>r.L),q=Q=>Q.map(r=>r.mono?{...r,t:`${r.t}, шар ${n-r.L+1}`}:r);sect(z.name||'Основа під верстат',q(F))}
+ const T=sandSum(s,R);y+=5;g.fillStyle='#fff1e6';g.fillRect(M,y,186,17);text('Усього піску',M+4,y+7,4.4,'left',700);text(`привезти ${f(T.q,1)} м³ · ${f(T.m,1)} т`,194,y+7,5,'right',700);text(`щільного в тілі ${f(T.v,1)} м³`,194,y+13,3.6,'right');y+=25;
+ const C=monoParts(s).reduce((a,m)=>a+m.a*m.h,0),N=[`«Привезти» — з запасом на ущільнення ${f(num(s.p.k),0)} %. Вага — привізний об'єм × ${f(rho,2)} т/м³.`,monoSand(s)?'Монолітні ділянки засипаються піском на товщину плити.':C>=.05?`Монолітні ділянки — бетон, ${f(C,1)} м³, у пісок не входить.`:'',z?'Подушка під основу — з запасом 1 м з кожного боку. Пісок у пазухи котловану й під шахту не входить.':'Пісок під шахту не входить.'];
+ for(const t of N.filter(Boolean))for(const l of wrap(t,186,3.4)){text(l,M,y,3.4,'left',400,'#53647a');y+=5}
+ const org=getS().org;text(`Бригадир ${org.brig||''} ____________     Виконроб ${org.vykonrob||''} ____________`,198,H/u-10,3.4,'right');
+ const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92)),pg={blob,w:c.width,h:c.height,W,H,sand:1};c.width=c.height=0;return pg;
 }
 /* PDF із готових зображень: по одному на сторінку, розмір у міліметрах */
 async function imgPdf(pages){
@@ -2159,12 +2197,13 @@ function printSheet(o,s){
  const z=fZone(s),n=z?.layers.length||0,has=L=>slabs(s).some(x=>L?x.L===L:!x.L),P=[...(has(0)?[[0,merged(s)?`Майданчик і шар ${n} основи`:'Майданчик']]:[]),...Array.from({length:n},(_,i)=>i+1).filter(has).map(L=>[L,`Основа, шар ${layerLabel(z,L-1).no}${L===1?' (верх)':L===n?' (низ)':''}`]).reverse()];
  if(!P.length)return toast('Плит ще немає: спершу розкладіть майданчик');
  const ck=(id,t,on)=>`<label style="display:flex;flex-direction:row;gap:10px;align-items:center;color:var(--ink);font-size:16px;min-height:44px;border-top:1px solid var(--line)"><input type="checkbox" ${id} ${on?'checked':''} style="width:22px;min-height:22px;accent-color:#ff7a1a">${t}</label>`;
- sheet(`<h3>Друк розкладки</h3>${P.map(([L,t])=>ck(`data-pl="${L}"`,t,1)).join('')}${hasBg(s)?ck('id="pbg"','Креслення з проєкту під плитами',0):''}${slabs(s).some(x=>x.laid)?ck('id="pld"','Позначити покладені плити',1):''}
+ sheet(`<h3>Друк розкладки</h3>${P.map(([L,t])=>ck(`data-pl="${L}"`,t,1)).join('')}${hasBg(s)?ck('id="pbg"','Креслення з проєкту під плитами',0):''}${slabs(s).some(x=>x.laid)?ck('id="pld"','Позначити покладені плити',1):''}${ck('id="psd"','Відомість піску окремим аркушем',1)}${ck('id="pmo"','Монолітні ділянки засипати піском',monoSand(s))}
+ <div class="grid3" style="margin-top:8px"><label>Шар піску, см<input id="pcm" inputmode="decimal" value="${f(num(s.p.sand)*100,1)}"></label><label>Запас, %<input id="pkz" inputmode="decimal" value="${f(num(s.p.k),1)}"></label><label>Вага, т/м³<input id="prh" inputmode="decimal" value="${f(sandRho(),2)}"></label></div>${z?`<p class="mut" style="margin:6px 0 0">Подушка під фундамент: ${f(fGaps(z)[n-1]*100,1)} см. Змінити — вкладка «Нівелір і карта».</p>`:''}
  <label style="margin-top:8px">Папір<select id="pfm"><option value="a4">А4</option><option value="a3">А3</option></select></label><p class="mut" style="margin:8px 0 0">Кожен план — окрема сторінка в стандартному масштабі. Щоб масштаб збігся, друкуйте у 100 %, без «Вмістити на сторінку».</p>
  <div class="row" style="margin-top:12px"><button class="pri" id="ok" style="flex:1">Зберегти PDF</button><button class="dark" id="prn" style="flex:1">Друкувати</button><button id="no">Скасувати</button></div>`,()=>go1(0));
- let on=false;const go1=pr=>{if(on)return false;const Ls=[...document.querySelectorAll('[data-pl]:checked')].map(e=>+e.dataset.pl),opt={bg:!!$('pbg')?.checked,laid:!!$('pld')?.checked,fmt:$('pfm').value};if(!Ls.length){toast('Позначте, що друкувати');return false}on=true;run(Ls,opt,pr)};
+ let on=false;const go1=pr=>{if(on)return false;const Ls=[...document.querySelectorAll('[data-pl]:checked')].map(e=>+e.dataset.pl),opt={bg:!!$('pbg')?.checked,laid:!!$('pld')?.checked,fmt:$('pfm').value,sand:$('psd').checked},h=num($('pcm').value),rh=num($('prh').value);if(!(h>=0&&h<=200&&rh>=.5&&rh<=3)){toast('Перевірте товщину й щільність піску');return false}if(!Ls.length){toast('Позначте, що друкувати');return false}on=true;s.p.sand=+(h/100).toFixed(4);s.p.k=Math.max(0,num($('pkz').value));s.p.monoC=$('pmo').checked?0:1;getS().org.sandRho=rh;save();draw();pane();run(Ls,opt,pr)};
  $('prn').onclick=()=>{if(go1(1)!==false)close()};
- const run=async(Ls,opt,pr)=>{try{toast('Готую аркуші…',20000);await document.fonts?.ready;const pages=[];for(const L of Ls){const p=await planPage(o,s,L,opt);if(p)pages.push(p);await new Promise(r=>setTimeout(r,0))}
+ const run=async(Ls,opt,pr)=>{try{toast('Готую аркуші…',20000);await document.fonts?.ready;const pages=[];for(const L of Ls){const p=await planPage(o,s,L,opt);if(p)pages.push(p);await new Promise(r=>setTimeout(r,0))}if(opt.sand){const p=await sandPage(o,s,opt);if(p)pages.push(p)}
   if(pr&&!window.claude){const t=$('toast');if(t)t.hidden=true;return await printPages(pages)}
   const ok=await saveFile(`Розкладка_плит_${(o.name||'').replace(/[^\p{L}\p{N}]+/gu,'_').slice(0,40)}_${today()}.pdf`,await imgPdf(pages));if(pr&&ok)toast('У цьому вікні друку немає, тому збережено PDF: відкрийте його й надрукуйте',6000)}catch(e){console.error('PRINT',e);toast('Не вдалося підготувати аркуші')}};
 }
@@ -2173,14 +2212,13 @@ function pPlates(o,s){
  cuts(s);const all=slabs(s);lays(s);
  if(!all.length&&s.zones.length&&!s.autoDone){s.autoDone=1;autoAll(s);save();draw()}
  const cnt=(t,L)=>{const A=slabs(s).filter(x=>x.t===t&&(L==null||(x.L||0)===L));return {all:A.length,laid:A.filter(x=>x.laid).length,nw:A.filter(x=>x.laid&&!x.laid.s).length}};
- const pd=cnt('PD'),pag=cnt('PAG'),GT=gapsTop(s),M=GT.mono,Fr=GT.open,BAD=clashes(s),Mf=s.zones.filter(z=>z.found).reduce((a,z)=>{for(let L=1;L<=z.layers.length;L++)a+=gapsTop(s,L).mono.area;return a},0),monoA=M.area+Mf,
-  monoV=M.runs.reduce((a,[x,y,w])=>a+w*RC*PL[zoneAt(s,x+w/2,y+RC/2)?.type||'PD'].t,0)+s.zones.filter(z=>z.found).reduce((a,z)=>{for(let L=1;L<=z.layers.length;L++)a+=gapsTop(s,L).mono.area*fT(z);return a},0);
+ const pd=cnt('PD'),pag=cnt('PAG'),GT=gapsTop(s),M=GT.mono,Fr=GT.open,BAD=clashes(s),MP=monoParts(s),monoA=MP.reduce((a,m)=>a+m.a,0),monoV=MP.reduce((a,m)=>a+m.a*m.h,0);
  const sel=slabs(s).find(x=>x.id===selId);
  const KIND={MIX:'6×2, залишки 3×1,5',PAG:'Лише 6×2 (ПАГ)',PD:'Лише 3×1,5 (ПД)'},ZK=[...new Set(s.zones.filter(z=>!z.found).map(z=>z.kind||z.type||'PD'))];
  const zr=z=>{const A=slabs(s).filter(x=>x.zone===z.id&&!(x.L||0));return {pd:A.filter(x=>x.t==='PD').length,pag:A.filter(x=>x.t==='PAG').length,laid:A.filter(x=>x.laid).length,all:A.length}};
  const rig=RIGS[o.rig];
  $('pane').innerHTML=layerSheetCard(s)+`<div class="card"><h3>Розкладка плит</h3>
-  <div class="res"><div><b>${pag.laid} / ${pag.all}</b><span>ПАГ (6×2) покладено</span></div><div><b>${pd.laid} / ${pd.all}</b><span>ПД 2-9,5 (3×1,5) покладено</span></div><div><b style="color:var(--bad)">${f(monoA,1)} м²</b><span>монолітні ділянки · ${f(monoV,1)} м³ бетону</span></div><div><b class="target">${pd.nw+pag.nw}</b><span>відмічено, ще не в зміні</span></div></div>
+  <div class="res"><div><b>${pag.laid} / ${pag.all}</b><span>ПАГ (6×2) покладено</span></div><div><b>${pd.laid} / ${pd.all}</b><span>ПД 2-9,5 (3×1,5) покладено</span></div><div><b style="color:var(--bad)">${f(monoA,1)} м²</b><span>монолітні ділянки · ${f(monoV,1)} м³ ${monoSand(s)?'піску':'бетону'}</span></div><div><b class="target">${pd.nw+pag.nw}</b><span>відмічено, ще не в зміні</span></div></div>
   ${BAD.length?`<div style="border:1px solid var(--bad);border-radius:10px;padding:10px;margin:0 0 10px"><b style="color:var(--bad)">Накладаються плити: ${BAD.length}</b><p class="mut" style="margin:4px 0 8px">Вони лежать на основі, шахті, жолобі або на інших плитах. На плані обведені червоним.</p>${BAD.some(x=>!x.laid?.s)?'<button class="sm" id="fixb">Прибрати зайві</button>':'<span class="mut">Вони вже записані в зміну: видаліть запис у зміні, тоді їх можна прибрати.</span>'}</div>`:''}
   ${ZK.length?`<div style="font-weight:600;margin:0 0 6px">Чим заповнювати</div><div class="kinds" role="group" aria-label="Якими плитами заповнювати">${[['MIX','6×2 + 3×1,5','найменше моноліту'],['PAG','Лише 6×2','шістірка'],['PD','Лише 3×1,5','трійка']].map(([k,t,d])=>`<button data-kall="${k}" aria-pressed="${ZK.length===1&&ZK[0]===k}">${t}<span>${d}</span></button>`).join('')}</div>${ZK.length>1?'<p class="mut" style="margin:0 0 8px">Зараз на ділянках різні плити, див. картку «Ділянки».</p>':''}`:''}
   <p class="mut" style="margin:0">Синє — ПД, зелене — ПАГ, помаранчеве — відмічене сьогодні, темно-зелене — записане в зміну, червоне — моноліт (обгороджене плитами місце, куди плита не влазить; відкриті краї не рахуються),${Fr.area>=1?` сіре — без плит, не моноліт (${f(Fr.area,0)} м²),`:''} фіолетове — шахта й жолоби.${(()=>{const t=slabs(s).filter(x=>x.tooth&&!x.L).length;return t?` Виступають за контур, щоб не лишати моноліту: ${t} шт (за прямий край — до 1 м, за скошений — на скільки треба).`:''})()}${(n=>n?` Товстий пунктир — покладено примусово, поза межами креслення: ${n} шт.`:'')(slabs(s).filter(x=>x.force).length)}</p>
@@ -2210,8 +2248,8 @@ function pPlates(o,s){
   const groups={};slabs(s).forEach(x=>{if(x.laid&&!x.laid.s){const z=s.zones.find(q=>q.id===x.zone);const key=z?.found?'F'+x.L:x.t;(groups[key]=groups[key]||[]).push(x)}});
   Object.entries(groups).forEach(([k,L])=>{L.forEach(x=>x.laid.s=c.id);const isF=k[0]==='F';let note='З розкладки на плані';if(isF){const z=s.zones.find(q=>q.id===L[0].zone),lb=layerLabel(z,+k.slice(1)-1);note=`Шар ${lb.no}, низ ${f(lb.bot,3,1)}`}c.works.push({id:uid(),name:isF?`Фундамент під основу вежі (${fPN(s.zones.find(q=>q.id===L[0].zone))})`:PL[k].work,unit:'шт',k:isF&&fPN(s.zones.find(q=>q.id===L[0].zone))==='ПАГ-18'?'layP18':isF||k==='PAG'?'layPAG':'layPD',qty:L.length,note,sl:L.map(x=>x.id)})});
   re();toast('Записано в зміну')};
- $('need')&&($('need').onclick=()=>{const A=slabs(s),F=s.zones.filter(z=>z.found),p18=F.some(z=>fPN(z)==='ПАГ-18'),k=1+num(s.p.k)/100,cov=A.filter(x=>!x.L).reduce((a,x)=>a+PL[x.t].L*PL[x.t].B,0)+M.area;
-  const n={needPD:A.filter(x=>x.t==='PD').length,needPAG:A.filter(x=>x.t==='PAG'&&!(x.L&&p18)).length,needP18:p18?A.filter(x=>x.L).length:0,needSand:Math.ceil((cov*num(s.p.sand)+F.reduce((a,z)=>a+foundSand(z),0))*k)};
+ $('need')&&($('need').onclick=()=>{const A=slabs(s),F=s.zones.filter(z=>z.found),p18=F.some(z=>fPN(z)==='ПАГ-18');
+  const n={needPD:A.filter(x=>x.t==='PD').length,needPAG:A.filter(x=>x.t==='PAG'&&!(x.L&&p18)).length,needP18:p18?A.filter(x=>x.L).length:0,needSand:Math.ceil(sandSum(s,sandParts(s)).q)};
   if(!A.some(x=>!x.L)){n.needPD=num(o.needPD);n.needPAG=p18?num(o.needPAG):Math.max(num(o.needPAG),n.needPAG);n.needSand=num(o.needSand)}
   sheet(`<h3 style="margin:0 0 8px">Потреба з розкладки</h3>${A.some(x=>!x.L)?'':'<p class="mut" style="margin:0 0 8px">Розкладено лише основу під верстат, тому решту потреби лишаю як є.</p>'}<div class="kv"><span>ПД 2-9,5</span><b>${f(n.needPD,0)} шт</b><span>ПАГ-14</span><b>${f(n.needPAG,0)} шт</b>${n.needP18?`<span>ПАГ-18</span><b>${f(n.needP18,0)} шт</b>`:''}<span>Пісок з запасом ${f(num(s.p.k),0)}%</span><b>${f(n.needSand,0)} м³</b></div><p class="mut">Зараз в об\'єкті: ПД ${f(num(o.needPD),0)}, ПАГ ${f(num(o.needPAG),0)}, пісок ${f(num(o.needSand),0)} м³. Ці числа буде замінено.</p><div class="row"><button class="pri" id="ok" style="flex:1">Замінити</button><button id="no" style="flex:1">Скасувати</button></div>`,()=>{Object.assign(o,n);save();toast('Потребу оновлено, дивіться «Баланс»')})});
  const wipe=(R,t)=>{s.slabs=slabs(s).filter(x=>!R.includes(x));s.autoDone=1;selId=null;pushUndo({rem:R,any:1});save();draw();pPlates(o,s);tray(s);toast(`${t}: ${R.length}. Повернути — «Назад» на лотку`)};
@@ -2619,7 +2657,7 @@ function vMore(){
  ${syncCard()}<div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">${CR?.t?'Дані є в спільній базі й на пристроях учасників.':'Дані зберігаються лише на цьому пристрої.'} Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
   <div class="row"><button id="bk" class="dark" style="flex:1">Зберегти копію</button><label style="flex:1;display:block"><span class="mut">Відновити з файлу</span><input type="file" id="bkIn" accept=".json,application/json"></label></div></div>
 
- <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 43</p>${installCard()}`;
+ <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 44</p>${installCard()}`;
  const o=S.org;
  [['o_brig','brig'],['o_vyk','vykonrob'],['o_unit','unit']].forEach(([i,k])=>$(i).oninput=e=>{o[k]=e.target.value;save();head()});
  $('o_sh').onchange=e=>{o.shiftH=num(e.target.value)||8;save()};$('o_rho').onchange=e=>{o.sandRho=num(e.target.value)||1.4;save()};
