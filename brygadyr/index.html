@@ -106,7 +106,14 @@ nav.tabs svg{width:24px;height:24px}
 .sub button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .planw{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:light-dark(#fbfdff,#0d1d30);height:min(62vh,760px);touch-action:none;margin-bottom:12px}
 #sp{width:100%;height:100%;display:block;user-select:none}
-.planw.full{position:fixed;inset:0;height:100vh;height:100dvh;margin:0;border:0;border-radius:0;z-index:15}.noscroll{overflow:hidden}.planw.full .ptools{top:calc(8px + env(safe-area-inset-top))}.planw.full .hint{bottom:calc(8px + env(safe-area-inset-bottom))}
+.planw.full{position:fixed;inset:0;height:100vh;height:100dvh;margin:0;border:0;border-radius:0;z-index:15}.noscroll{overflow:hidden}
+#gbar{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:grid;gap:7px;touch-action:manipulation}#gbar[hidden]{display:none}
+#gbar .gm,#gbar .gr,#gbar .ge{display:grid;gap:5px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}#gbar button{min-height:42px;padding:4px 2px;font-size:14px}#gbar .gm [aria-pressed=true]{background:var(--or);border-color:var(--or);color:var(--orInk);font-weight:600}
+#gbar label{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:8px;color:var(--ink);font-size:14px;margin:0}#gbar input{padding:0;min-height:34px;margin:0}
+.planw.bind #sat,.planw.bind #sp{height:calc(100% - var(--gb,0px))!important}.planw.full.bind .hint{bottom:calc(8px + var(--gb,0px))}
+html:has(.planw.bind) .toast{bottom:auto;top:calc(56px + env(safe-area-inset-top));width:max-content}
+@media(orientation:landscape){#gbar{left:auto;top:0;width:310px;border-top:0;border-left:1px solid var(--line);align-content:center;overflow:auto}.planw.bind #sat,.planw.bind #sp{height:100%!important;width:calc(100% - 310px)!important}.planw.bind .ptools,.planw.bind .hint{right:318px}.planw.full.bind .hint{bottom:calc(8px + env(safe-area-inset-bottom))}}
+.planw.full .ptools{top:calc(8px + env(safe-area-inset-top))}.planw.full .hint{bottom:calc(8px + env(safe-area-inset-bottom))}
 .ptools{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 .ptools>*{pointer-events:auto}
 .ptools button{min-height:38px;padding:4px 10px;font-size:14px;background:var(--bg)}
@@ -386,7 +393,7 @@ function vSite(){
  v.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="font-size:24px">Монтаж майданчика</h2>
   <select id="so" style="max-width:260px" aria-label="Об'єкт">${S.objects.map(x=>`<option value="${x.id}"${x.id===oid?' selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
  <div class="sub five" role="group" aria-label="Розділи">${[['plan','План'],['lev','Нівелір і карта'],['shaft','Шахта'],['plates','Плити'],['steps','Етапи']].map(([k,t])=>`<button data-sub="${k}" aria-pressed="${sub===k}">${t}</button>`).join('')}</div>
- ${sub!=='shaft'&&sub!=='steps'?`<div class="planw${planFull?' full':''}" id="pw">${sub==='lev'?'<svg id="sat" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%"></svg>':''}<svg id="sp"${sub==='lev'?' style="position:relative"':''} xmlns="http://www.w3.org/2000/svg"></svg><div class="ptools" id="pt"></div>${sub==='plates'?'<div class="lays" id="lays" role="group" aria-label="Шар плит на плані"></div><div class="tray" id="tray" role="group" aria-label="Плити для розкладання"></div><svg class="loupe" id="loupe" hidden aria-hidden="true"><use href="#plg"/><g id="lgh"></g></svg>':''}<div class="hint" id="hint"></div></div>`:''}
+ ${sub!=='shaft'&&sub!=='steps'?`<div class="planw${planFull?' full':''}" id="pw">${sub==='lev'?'<svg id="sat" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%"></svg>':''}<svg id="sp"${sub==='lev'?' style="position:relative"':''} xmlns="http://www.w3.org/2000/svg"></svg><div class="ptools" id="pt"></div>${sub==='plates'?'<div class="lays" id="lays" role="group" aria-label="Шар плит на плані"></div><div class="tray" id="tray" role="group" aria-label="Плити для розкладання"></div><svg class="loupe" id="loupe" hidden aria-hidden="true"><use href="#plg"/><g id="lgh"></g></svg>':''}${sub==='lev'?'<div id="gbar" role="group" aria-label="Прив\'язка плану" hidden></div>':''}<div class="hint" id="hint"></div></div>`:''}
  <div id="pane"></div>`;
  $('so').onchange=e=>{oid=+e.target.value;vb=null;curL=0;vSite()};
  v.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;bgOnly=null;calL=0;shL=0;mode=sub==='lev'?'pt':defMode();selId=null;selSet.clear();calib=null;vSite()});
@@ -395,13 +402,13 @@ function vSite(){
 }
 /* план на весь екран: масштаб і центр зберігаються */
 function fullPlan(on){
- const w=$('pw'),sv=$('sp');if(!w||!sv||on===planFull)return;const a=sv.getBoundingClientRect(),k=vb.w/(a.width||1),cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;planFull=on;w.classList.toggle('full',on);document.documentElement.classList.toggle('noscroll',on);
+ const w=$('pw'),sv=$('sp');if(!w||!sv||on===planFull)return;const a=sv.getBoundingClientRect(),k=vb.w/(a.width||1),cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;planFull=on;w.classList.toggle('full',on);if(!on&&sub==='lev')bindEnd(site(obj(oid)));gbar(site(obj(oid)));document.documentElement.classList.toggle('noscroll',on);
  try{if(on)document.documentElement.requestFullscreen?.().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}
  const b=sv.getBoundingClientRect(),q=k*Math.min(a.width/(b.width||1),a.height/(b.height||1));vb={x:cx-b.width*q/2,y:cy-b.height*q/2,w:b.width*q,h:b.height*q};tools(site(obj(oid)));draw();if(!on)w.scrollIntoView({block:'start'});
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&planFull&&!document.querySelector('.pvz,.sheet'))fullPlan(false)});
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&planFull)fullPlan(false)});
-let rszT=0;addEventListener('resize',()=>{if(!planFull)return;clearTimeout(rszT);rszT=setTimeout(()=>{if(planFull&&$('sp')){aspect();draw()}},120)});
+let rszT=0;addEventListener('resize',()=>{if(!planFull)return;clearTimeout(rszT);rszT=setTimeout(()=>{if(planFull&&$('sp')){gbar(site(obj(oid)));aspect();draw()}},120)});
 /* креслення-підкладку (план і аркуші шарів) можна сховати; під час калібрування видно завжди */
 const bgOn=s=>!s.bgOff||mode==='cal',hasBg=s=>!!(s.bg||Object.keys(fZone(s)?.sheets||{}).length);
 /* креслення в об'єкті немає: беремо лише підкладку, ділянки й плити не перебудовуються */
@@ -411,25 +418,25 @@ async function pickBg(s){
  if(fl)return importFile(fl,s,0,1);$('bgf')?.scrollIntoView({block:'center'});toast('Креслення в об\'єкті не збережено. Виберіть PDF проєкту — плити не зміняться',6000);
 }
 function tools(s){
- const T=sub==='lev'&&geoModes.includes(mode)?[['pan','✓ Готово'],...(mode==='ph2'?[]:[['geow','Вказати гирло'],['geo','Рухати знімок'],['geor','Повернути']])]:sub==='plan'?[['pan','Огляд'],['zone','+ Зона плит'],['cal','Калібрувати'],['zsel','Виділити'],['zdel','Видалити']]:sub==='lev'?[['pan','Огляд'],['pt','+ Замір']]:[['sel','Виділити'],['pan','Огляд'],['lay','Покладено'],['edit','Правка'],['del','Видалити'],...(curL?[]:[['gutter','+ Жолоб']])];
+ const bnd=sub==='lev'&&gB,T=bnd?[]:sub==='lev'&&mode==='ph2'?[['pan','✓ Готово']]:sub==='plan'?[['pan','Огляд'],['zone','+ Зона плит'],['cal','Калібрувати'],['zsel','Виділити'],['zdel','Видалити']]:sub==='lev'?[['pan','Огляд'],['pt','+ Замір']]:[['sel','Виділити'],['pan','Огляд'],['lay','Покладено'],['edit','Правка'],['del','Видалити'],...(curL?[]:[['gutter','+ Жолоб']])];
  if(sub==='plates'&&selSet.size)T.splice(T.findIndex(t=>t[0]==='del'),1);/* поки є вибір, видаляє кнопка з кількістю */
- $('pt').innerHTML=T.map(([k,t])=>`<button data-m="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')+(sub==='plates'&&selSet.size?`<button id="sdl">Видалити (${selSet.size})</button><button id="scl">✕ Зняти</button>`:'')+(mode==='zsel'&&zPick(s).length?`<button id="zds">Видалити виділені (${zPick(s).length})</button>`:'')+(sub==='lev'?'':'<button id="clrA">Очистити</button>')+(sub==='lev'?(s.geo?`<button id="mMe">◎ Я</button><button id="mSt" aria-pressed="${satOn}">Знімок</button>${s.ph&&(!s.ph.ok||geoModes.includes(mode))?`<button id="mPh" aria-pressed="${phOn}">Фотоплан</button>`:''}`:'')+'<button id="mGe">Прив\'язка</button>':'')+(sub==='plan'?`<button id="plU" ${undoFor===oid&&undoP.length?'':'disabled'}>↶ Назад</button>`:'')+`<button id="bgt" aria-pressed="${hasBg(s)&&!s.bgOff}" aria-label="Креслення-підкладка">Креслення</button>`+`<button id="pfs" aria-pressed="${planFull}" aria-label="${planFull?'Згорнути':'На весь екран'}">${planFull?'✕<span> Згорнути</span>':'⛶<span> На весь екран</span>'}</button><button id="zf">Весь план</button>${sub==='plates'&&curL?'<button id="lsh">Аркуш шару</button>':''}${sub==='plates'&&!curL&&merged(s)?'<button id="zb">До основи</button>':''}${sub==='lev'?`<button id="ht" aria-pressed="${heat}">Картограма</button>`:''}`;
+ $('pt').innerHTML=T.map(([k,t])=>`<button data-m="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')+(sub==='plates'&&selSet.size?`<button id="sdl">Видалити (${selSet.size})</button><button id="scl">✕ Зняти</button>`:'')+(mode==='zsel'&&zPick(s).length?`<button id="zds">Видалити виділені (${zPick(s).length})</button>`:'')+(sub==='lev'?'':'<button id="clrA">Очистити</button>')+(sub==='lev'?(s.geo?`${bnd?'':'<button id="mMe">◎ Я</button>'}<button id="mSt" aria-pressed="${satOn}">Знімок</button>${s.ph&&(!s.ph.ok||bnd||mode==='ph2')?`<button id="mPh" aria-pressed="${phOn}">Фотоплан</button>`:''}`:'')+(bnd?'':'<button id="mGe">Прив\'язка</button>'):'')+(sub==='plan'?`<button id="plU" ${undoFor===oid&&undoP.length?'':'disabled'}>↶ Назад</button>`:'')+`<button id="bgt" aria-pressed="${hasBg(s)&&!s.bgOff}" aria-label="Креслення-підкладка">Креслення</button>`+(bnd?'':`<button id="pfs" aria-pressed="${planFull}" aria-label="${planFull?'Згорнути':'На весь екран'}">${planFull?'✕<span> Згорнути</span>':'⛶<span> На весь екран</span>'}</button>`)+`<button id="zf">Весь план</button>${sub==='plates'&&curL?'<button id="lsh">Аркуш шару</button>':''}${sub==='plates'&&!curL&&merged(s)?'<button id="zb">До основи</button>':''}${sub==='lev'&&!bnd?`<button id="ht" aria-pressed="${heat}">Картограма</button>`:''}`;
  $('pt').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const k=b.dataset.m;if(sub==='plates'&&selList(s).length){if(k==='lay')return selLaid(s);if(k==='del')return removeSlabs(s,selList(s),()=>selClear(s))}mode=k;calL=0;pick=null;if(!['sel','pan'].includes(k))selSet.clear();zSel.clear();mapA=null;calib=mode==='cal'?{step:1}:null;draw();if(sub==='lev')pane();tools(s);hint()});
  $('zds')&&($('zds').onclick=()=>wipeAll(s,{Z:zPick(s)}));$('clrA')&&($('clrA').onclick=()=>clearSheet(s));$('plU')&&($('plU').onclick=undoSlab);
  $('zb')&&($('zb').onclick=()=>zoomLay(s,1));
  $('sdl')&&($('sdl').onclick=()=>{const L=selList(s);if(L.length)removeSlabs(s,L,()=>{selSet.clear();tools(s)})});
  $('bgt')&&($('bgt').onclick=()=>{if(!s.bg&&!(curL&&sheetOf(s,curL)))return pickBg(s);s.bgOff=s.bgOff?0:1;save();tools(s);draw();if(sub==='plates')pane();toast(s.bgOff?'Креслення сховано':'Креслення показано')});
- $('mSt')&&($('mSt').onclick=()=>{satOn=!satOn;tools(s);draw();satDraw()});$('mPh')&&($('mPh').onclick=()=>{phOn=!phOn;tools(s);satDraw()});$('mGe')&&($('mGe').onclick=()=>{if(planFull)fullPlan(false);$('geoc')?.scrollIntoView({block:'start'})});$('mMe')&&($('mMe').onclick=()=>{if(!LIVE.mode)return liveSheet();if(!LIVE.me)return toast('Ще визначаю ваше місце…');if(!s.geo)return toast('Спершу вкажіть, де гирло');goTo(LIVE.me)});
+ $('mSt')&&($('mSt').onclick=()=>{satOn=!satOn;tools(s);draw();satDraw()});$('mPh')&&($('mPh').onclick=()=>{phOn=!phOn;tools(s);satDraw()});$('mGe')&&($('mGe').onclick=()=>{if(s.geo)return bindOn(s);if(planFull)fullPlan(false);$('geoc')?.scrollIntoView({block:'start'})});$('mMe')&&($('mMe').onclick=()=>{if(!LIVE.mode)return liveSheet();if(!LIVE.me)return toast('Ще визначаю ваше місце…');if(!s.geo)return toast('Спершу вкажіть, де гирло');goTo(LIVE.me)});
  $('scl')&&($('scl').onclick=()=>selClear(s));
- $('pfs').onclick=()=>fullPlan(!planFull);$('lsh')&&($('lsh').onclick=()=>openLayerSheet(curL));
+ $('pfs')&&($('pfs').onclick=()=>fullPlan(!planFull));$('lsh')&&($('lsh').onclick=()=>openLayerSheet(curL));
  $('zf').onclick=()=>{if(sub==='plates'&&curL&&!calL)return zoomLay(s,curL);fit(s);draw()};
  $('ht')&&($('ht').onclick=()=>{heat=!heat;tools(s);draw()});
- tray(s);hint();
+ tray(s);if(sub==='lev')gbar(s);hint();
 }
 const s0geo=()=>oid&&site(obj(oid)).geo;
 function hint(){
  const h=$('hint');if(!h)return;
- h.textContent=sub==='lev'&&geoModes.includes(mode)?(mode==='geow'?'Торкніться гирла свердловини на знімку або фотоплані.':mode==='ph2'?`Точка ${phM?.A?.length||1} з 2: торкніться цього самого місця на супутниковому знімку. План можна рухати.`:mode==='geo'?'Тягніть знімок, доки він не збіжиться з планом. Два пальці — масштаб.':mode==='geor'?(mapA?'Тепер торкніться, де ця точка насправді на знімку, або станьте в ній і натисніть «Я стою в цій точці».':'Торкніться добре помітної точки плану, подалі від гирла: рогу майданчика чи дороги.'):''):mode==='zsel'?(zPick(site(obj(oid))).length?`Виділено ділянок: ${zPick(site(obj(oid))).length}. Торкніться ще однієї або натисніть «Видалити виділені».`:'Торкніться ділянки або обведіть кілька рамкою.'):mode==='zdel'?'Торкніться ділянки, щоб видалити її разом із непокладеними плитами.':mode==='zone'?'Проведіть пальцем, щоб окреслити одну ділянку плит. Після цього план знову рухатиметься пальцем.':mode==='cal'?(calib.step===1?'Торкніться розмірного числа на кресленні (наприклад, 84,6) — масштаб виставиться сам. Або торкніться початку розміру.':calib.step===2?(calib.first?'Торкніться початку цього розміру.':'Торкніться кінця розміру — довжину програма зчитає з креслення.'):'Торкніться гирла свердловини.'):mode==='pt'?(s0geo()?'Натисніть на людину з рейкою або на місце заміру й впишіть відлік.':'Торкніться місця заміру й впишіть значення з нівеліра.'):mode==='lay'?'Торкайтеся плит або ведіть пальцем, щоб відмітити покладені.':mode==='del'?'Торкніться плити або проведіть по кількох, щоб видалити. Покладені теж.':sub==='plates'&&selSet.size?`Виділено плит: ${selSet.size}. «Видалити» чи «Покладено» діють на них. Потягніть за помаранчевий кут — розмножаться.`:mode==='sel'?(defMode()==='sel'?'Клацніть плиту або обведіть: зліва направо — цілком у рамці, справа наліво — усе, що зачепили. Shift — зняти, Esc — скинути, рух плану — коліщатко або права кнопка.':'Обведіть плити пальцем: зліва направо — цілком у рамці, справа наліво — усе, що зачепили.'):mode==='edit'?'Тягніть плиту, щоб пересунути, за помаранчевий кут — щоб розмножити, на лоток — щоб прибрати. Торкніться, щоб вибрати й повернути.':mode==='addPAG'?'Торкніться місця для плити 6×2 або тягніть її з лотка.':mode==='addPD'?'Торкніться місця для плити 3×1,5 або тягніть її з лотка.':mode==='gutter'?'Проведіть пальцем, щоб окреслити жолоб чи інший виріз без плит.':sub==='plates'?(!curL&&merged(site(obj(oid)))?`Майданчик і шар ${fZone(site(obj(oid))).layers.length} основи — одна поверхня 0,000. Тягніть плиту з лотка на план.`:curL&&fZone(site(obj(oid)))?(l=>`Шар ${l.no}: низ ${f(l.bot,3,1)}, верх ${f(l.top,3,1)}.${l.no>1?' Пунктир — шви шару під ним.':''}`)(layerLabel(fZone(site(obj(oid))),curL-1)):'Тягніть плиту з лотка на план. Торкніться плити, щоб вибрати; утримайте палець і ведіть — рамка.'):'';
+ h.textContent=sub==='lev'&&gB&&mode==='pan'?'Крутіть повзунок, доки жовтий контур не ляже на майданчик. Карту рухайте пальцем.':sub==='lev'&&geoModes.includes(mode)?(mode==='geow'?'Торкніться гирла свердловини на знімку або фотоплані.':mode==='ph2'?`Точка ${phM?.A?.length||1} з 2: торкніться цього самого місця на супутниковому знімку. План можна рухати.`:mode==='geo'?'Тягніть знімок, доки він не збіжиться з планом. Двома пальцями — масштаб і поворот.':mode==='geor'?(mapA?'Тепер торкніться, де ця точка насправді на знімку, або станьте в ній і натисніть «Я стою в цій точці».':'Торкніться добре помітної точки плану, подалі від гирла: рогу майданчика чи дороги.'):''):mode==='zsel'?(zPick(site(obj(oid))).length?`Виділено ділянок: ${zPick(site(obj(oid))).length}. Торкніться ще однієї або натисніть «Видалити виділені».`:'Торкніться ділянки або обведіть кілька рамкою.'):mode==='zdel'?'Торкніться ділянки, щоб видалити її разом із непокладеними плитами.':mode==='zone'?'Проведіть пальцем, щоб окреслити одну ділянку плит. Після цього план знову рухатиметься пальцем.':mode==='cal'?(calib.step===1?'Торкніться розмірного числа на кресленні (наприклад, 84,6) — масштаб виставиться сам. Або торкніться початку розміру.':calib.step===2?(calib.first?'Торкніться початку цього розміру.':'Торкніться кінця розміру — довжину програма зчитає з креслення.'):'Торкніться гирла свердловини.'):mode==='pt'?(s0geo()?'Натисніть на людину з рейкою або на місце заміру й впишіть відлік.':'Торкніться місця заміру й впишіть значення з нівеліра.'):mode==='lay'?'Торкайтеся плит або ведіть пальцем, щоб відмітити покладені.':mode==='del'?'Торкніться плити або проведіть по кількох, щоб видалити. Покладені теж.':sub==='plates'&&selSet.size?`Виділено плит: ${selSet.size}. «Видалити» чи «Покладено» діють на них. Потягніть за помаранчевий кут — розмножаться.`:mode==='sel'?(defMode()==='sel'?'Клацніть плиту або обведіть: зліва направо — цілком у рамці, справа наліво — усе, що зачепили. Shift — зняти, Esc — скинути, рух плану — коліщатко або права кнопка.':'Обведіть плити пальцем: зліва направо — цілком у рамці, справа наліво — усе, що зачепили.'):mode==='edit'?'Тягніть плиту, щоб пересунути, за помаранчевий кут — щоб розмножити, на лоток — щоб прибрати. Торкніться, щоб вибрати й повернути.':mode==='addPAG'?'Торкніться місця для плити 6×2 або тягніть її з лотка.':mode==='addPD'?'Торкніться місця для плити 3×1,5 або тягніть її з лотка.':mode==='gutter'?'Проведіть пальцем, щоб окреслити жолоб чи інший виріз без плит.':sub==='plates'?(!curL&&merged(site(obj(oid)))?`Майданчик і шар ${fZone(site(obj(oid))).layers.length} основи — одна поверхня 0,000. Тягніть плиту з лотка на план.`:curL&&fZone(site(obj(oid)))?(l=>`Шар ${l.no}: низ ${f(l.bot,3,1)}, верх ${f(l.top,3,1)}.${l.no>1?' Пунктир — шви шару під ним.':''}`)(layerLabel(fZone(site(obj(oid))),curL-1)):'Тягніть плиту з лотка на план. Торкніться плити, щоб вибрати; утримайте палець і ведіть — рамка.'):'';
 }
 async function loadBg(s){
  const k=s.bg?.key||'';if(k===bgKey)return;bgKey=k;bgUrl='';
@@ -1311,7 +1318,7 @@ function bindPlan(){
  const hover=e=>{if(e.pointerType!=='mouse'||sub!=='plates')return;const m=toM(e.clientX,e.clientY);if(pick){$('gh').innerHTML=frameSvg(pick,m);return}let on=hitHd(m);if(!on){const id=e.type==='pointerleave'?null:document.elementFromPoint(e.clientX,e.clientY)?.closest?.('[data-sl]')?.dataset.sl,x=id==null?null:slabs(site(obj(oid))).find(x=>String(x.id)===id);hovId=x?x.id:null;on=hitHd(m)}svg.style.cursor=on||mode==='sel'?'crosshair':'';showHd(on)};
  svg.addEventListener('pointerleave',e=>{if(!P.size)hover(e)});
  svg.addEventListener('pointermove',e=>{if(!P.has(e.pointerId)){if(!P.size)hover(e);return}P.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pinch&&P.size===2){const [a,b]=[...P.values()],k=pinch.d/Math.max(20,Math.hypot(a.x-b.x,a.y-b.y));vb={x:pinch.c.x-(pinch.c.x-pinch.vb.x)*k,y:pinch.c.y-(pinch.c.y-pinch.vb.y)*k,w:pinch.vb.w*k,h:pinch.vb.h*k};svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);return}
+  if(pinch&&P.size===2){const [a,b]=[...P.values()],k=pinch.d/Math.max(20,Math.hypot(a.x-b.x,a.y-b.y));vb={x:pinch.c.x-(pinch.c.x-pinch.vb.x)*k,y:pinch.c.y-(pinch.c.y-pinch.vb.y)*k,w:pinch.vb.w*k,h:pinch.vb.h*k};svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);if(gB&&mode==='geo')geoTwist(pinch,a,b);return}
   if(!st)return;if(Math.hypot(e.clientX-st.x,e.clientY-st.y)>6)st.moved=true;if(st.pan){if(st.moved)panTo(e);return}
   if(st.fill){if(st.moved){const s=site(obj(oid));fillGhost(fillCells(s,st.fill,toM(e.clientX,e.clientY)),st.fill)}return}
   if((mode==='zone'||mode==='gutter')&&draft){draft.b=snap(toM(e.clientX,e.clientY));draw();return}
@@ -1321,7 +1328,7 @@ function bindPlan(){
   if(mode==='lay'||mode==='del'){paint(e,st);return}
   if(st.moved){if(mode==='geo'&&s0geo())geoDrag(st,e);else panTo(e)}
  });
- const up=e=>{P.delete(e.pointerId);clearTimeout(lpT);if(pinch){if(P.size<2){pinch=null;draw()}return}if(!st)return;const s0=st;st=null;
+ const up=e=>{P.delete(e.pointerId);clearTimeout(lpT);if(pinch){if(P.size<2){pinch=null;draw();if(gB&&mode==='geo'){const s=site(obj(oid));reGeo(s);save();pane();tools(s)}}return}if(!st)return;const s0=st;st=null;
   if(s0.pan){if(s0.moved)draw();else if(pick||selSet.size&&e.button===2)selClear(site(obj(oid)));return}
   if(s0.fill){const s=site(obj(oid));ghost(null);if(s0.moved&&e.type==='pointerup'){fillDo(s,s0.fill);if(mode==='pan')mode='edit';save();draw();pane();tools(s);tray(s);hint();return}showHd();if(s0.moved||mode==='edit'){hint();return}}
   if(mode==='zsel'){const s=site(obj(oid));$('gh').innerHTML='';if(e.type==='pointerup'){if(s0.moved&&s0.b)zBox(s,s0.m,s0.b).forEach(z=>e.shiftKey?zSel.delete(z.id):zSel.add(z.id));else if(!s0.moved){const z=zHit(s,s0.m);if(!z)zSel.clear();else if(!zSel.delete(z.id))zSel.add(z.id)}}draw();tools(s);return}
@@ -1337,7 +1344,7 @@ function bindPlan(){
   if(mode==='del'){const s=site(obj(oid)),L=slabs(s).filter(x=>s0.painted.has(String(x.id)));draw();if(L.length&&e.type==='pointerup')removeSlabs(s,L);return}
   if(mode==='lay'){if(s0.painted.size){save();pane()}return}
   if(mode==='edit'&&!s0.moved){const el=document.elementFromPoint(e.clientX,e.clientY);const c=el?.closest?.('[data-cut]');if(c){cutSheet(+c.dataset.cut);return}if(soloTap(e))return;if(selId){selId=null;draw();pane()}return}
-  if(s0.g0){reGeo(site(obj(oid)));save();pane();draw();return}
+  if(s0.g0){reGeo(site(obj(oid)));save();pane();draw();tools(site(obj(oid)));return}
   if(!s0.moved)tap(s0.m,e);else draw()};
  svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
  svg.addEventListener('contextmenu',e=>e.preventDefault());svg.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()});
@@ -1349,7 +1356,7 @@ function bindPlan(){
 }
 const snap=m=>({x:Math.round(m.x*2)/2,y:Math.round(m.y*2)/2});
 function tap(m,e){
- const o=obj(oid),s=site(o);if(sub==='lev'){if(mapTap(s,m))return;const p=memHit(s,m);if(p)return rodSheet(s,p)}
+ const o=obj(oid),s=site(o);if(sub==='lev'){if(mapTap(s,m)||gB)return;const p=memHit(s,m);if(p)return rodSheet(s,p)}
  if(mode==='cal'){const b=calL?sheetOf(s,calL):s.bg;if(!b)return toast('Спершу завантажте PDF або фото плану');const px=calL?planToPx(s,b,m):{x:m.x*b.ppm+b.ox,y:m.y*b.ppm+b.oy};
   const tolPx=16*(vb.w/($('sp').getBoundingClientRect().width||300))*b.ppm;
   const applyScale=(ppmNew,v,how)=>{const keepWell=b.ox||b.oy;if(keepWell){const wx=b.ox,wy=b.oy;b.ppm=ppmNew;b.ox=wx;b.oy=wy}else{b.ppm=ppmNew}b.N=0;b.how=how;calib={step:3};save();toast(`Масштаб за розміром ${f(v,2)} м зчитано з креслення${keepWell?'':'. Тепер торкніться гирла свердловини'}`);if(calL){if(keepWell){const L=calL;calib=null;calL=0;mode='pan';tools(s);zoomLay(s,L);pane()}else{fitSheet(s,b);hint()}return}if(keepWell){calib=null;mode='pan';tools(s);fit(s);draw();pane()}else{fit(s);hint();draw()}};
@@ -1831,18 +1838,45 @@ function liveSheet(){
 }
 /* --- прив'язка --- */
 /* попередня прив'язка: для «Назад» і після відв'язування */
-let gKeep=0;const keepGeo=s=>{if(!gKeep)s.geo0=s.geo?{...s.geo}:null};
+let gKeep=0;const keepGeo=s=>{if(!gKeep){s.geo0=s.geo?{...s.geo}:null;if(gB&&s.geo)gU.push({...s.geo})}};
+/* режим прив'язки: карта на весь екран, під нею (у горизонтальному положенні — збоку) панель з усіма кнопками. gU — кроки для «Назад» у межах режиму */
+let gB=0,gU=[],gZ=null;
+function bindOn(s,m){if(!s.geo||sub!=='lev')return;if(!gB){gB=1;gU=[];gZ=s.geo0?{...s.geo0}:s.geo0}mode=m||'pan';mapA=null;satOn=true;if(planFull)tools(s);else fullPlan(true);if(!m)fit(s);draw()}
+/* після «Готово» картка «Назад» повертає те, що було до входу в режим */
+function bindEnd(s){if(!gB)return;gB=0;gKeep=0;s.geo0=gU.length?gU[0]:gZ;gU=[];mode='pan';mapA=null;save();pane()}
+const rot180=r=>((r||0)+540)%360-180,rotT=r=>f(rot180(r),1)+'°';
+function gbar(s){
+ const b=$('gbar'),w=$('pw');if(!b||!w)return;w.classList.toggle('bind',!!gB);b.hidden=!gB;if(!gB){b.innerHTML='';w.style.removeProperty('--gb');return}
+ const g=s.geo,ae=b.contains(document.activeElement)?document.activeElement:null,key=ae&&(ae.id?'#'+ae.id:ae.dataset.rot?`[data-rot="${ae.dataset.rot}"]`:ae.dataset.gm?`[data-gm=${ae.dataset.gm}]`:'');
+ b.innerHTML=`<div class="gm">${[['pan','Огляд'],['geow','Гирло'],['geo','Рухати'],['geor','За точкою']].map(([k,t])=>`<button data-gm="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>
+  <label><span>Поворот <b id="mpV">${rotT(g.rot)}</b></span><input type="range" id="mpR" min="-180" max="180" step="0.5" value="${rot180(g.rot)}"></label>
+  <div class="gr">${[-5,-1,-.2,.2,1,5].map(v=>`<button data-rot="${v}" aria-label="Повернути на ${f(v,1)}°">${v>0?'+':'−'}${String(Math.abs(v)).replace('.',',')}°</button>`).join('')}</div>
+  ${s.bg?`<label><span>Креслення</span><input type="range" id="mpO2" aria-label="Видимість креслення" min="0" max="1" step="0.05" value="${s.bgOff?0:mapOp}"></label>`:''}
+  ${mode==='geor'&&mapA?'<button id="mpG2">Я стою в цій точці (GPS)</button>':''}
+  <div class="ge"><button id="gBu" ${gU.length?'':'disabled'}>↶ Назад</button><button class="pri" id="gOk">Готово</button></div>`;
+ const h=b.offsetHeight+'px';if(w.style.getPropertyValue('--gb')!==h){w.style.setProperty('--gb',h);if(vb)aspect()}if(key)b.querySelector(key)?.focus();
+ b.querySelectorAll('[data-gm]').forEach(x=>x.onclick=()=>{mode=x.dataset.gm;mapA=null;tools(s);draw()});
+ b.querySelectorAll('[data-rot]').forEach(x=>x.onclick=()=>setGeo(s,{rot:(s.geo.rot||0)+ +x.dataset.rot}));
+ $('mpR').oninput=e=>{keepGeo(s);gKeep=1;s.geo.rot=(+e.target.value+360)%360;$('mpV').textContent=rotT(s.geo.rot);satDraw();drawMem()};$('mpR').onchange=()=>setGeo(s,{});
+ $('mpO2')&&($('mpO2').oninput=e=>{mapOp=+e.target.value;if(s.bgOff&&mapOp){s.bgOff=0;save();$('bgt')?.setAttribute('aria-pressed','true')}draw()});
+ $('mpG2')&&($('mpG2').onclick=()=>gpsPoint(q=>{if(mapA)rotBy(s,mapA,toPl(s.geo,q.lat,q.lng))}));
+ $('gBu').onclick=()=>{const q=gU.pop();if(!q)return;s.geo=q;gKeep=0;mapA=null;reGeo(s);save();draw();satDraw();pane();tools(s)};$('gOk').onclick=()=>fullPlan(false);
+}
 const geoRe=s=>{mapA=null;save();draw();satDraw();tools(s);pane();hint()};
 function geoBack(s){const g=s.geo;s.geo=s.geo0?{...s.geo0}:null;s.geo0=g?{...g}:null;mode='pan';reGeo(s);geoRe(s)}
 function geoOff(s){sheet(`<h3 style="margin:0 0 6px">Відв'язати план від координат?</h3><p style="margin:0 0 10px">План зніметься зі знімка${s.ph?', фотоплан теж':''}. Плити, креслення й заміри лишаться. Повернути можна кнопкою «Назад».</p><div class="row"><button class="pri" id="ok" style="flex:1">Відв'язати</button><button id="no" style="flex:1">Скасувати</button></div>`,()=>{phOff&&phOff();gKeep=0;keepGeo(s);s.geo=null;if(s.ph){pDel(s.ph.key);delete s.ph}if(s.prj)s.prj.pt=1;phC=[];mode='pan';geoRe(s);fit(s);draw();toast('План відв\'язано від координат')})}
-function setGeo(s,g,msg){const fresh=!s.geo;keepGeo(s);s.geo={rot:0,...s.geo,...g};s.geo.rot=((s.geo.rot%360)+360)%360;gKeep=0;reGeo(s);save();if(fresh)fit(s);draw();satDraw();pane();tools(s);satKeep(s);if(msg)toast(msg,4500)}
+function setGeo(s,g,msg){const fresh=!s.geo;keepGeo(s);s.geo={rot:0,...s.geo,...g};s.geo.rot=((s.geo.rot%360)+360)%360;gKeep=0;reGeo(s);save();if(fresh)fit(s);draw();satDraw();pane();tools(s);satKeep(s);if(msg)toast(msg,4500);return fresh}
+/* місце щойно вказано: одразу показуємо, чим його уточнити */
+const setGeoB=(s,g,msg)=>{if(setGeo(s,g,msg))bindOn(s)};
 function gpsPoint(done){
  if(!navigator.geolocation)return toast('На цьому пристрої немає визначення місця');toast('Визначаю місце, постійте 10 секунд…',12000);let best=null;const end=()=>{navigator.geolocation.clearWatch(id);clearTimeout(t);if(best)done(best);else toast('Не вдалося визначити місце. Перевірте дозвіл і GPS',4500)},t=setTimeout(end,10000),id=navigator.geolocation.watchPosition(p=>{const c=p.coords;if(!best||c.accuracy<best.acc)best={lat:c.latitude,lng:c.longitude,acc:c.accuracy};if(best.acc<=3)end()},e=>{if(e.code===1)end()},{enableHighAccuracy:true,maximumAge:0,timeout:9500});
 }
 /* кут за другою точкою: a — точка на плані, b — де вона має бути (у координатах плану за теперішнього кута) */
 function rotBy(s,a,b){if(Math.hypot(...a)<5||Math.hypot(...b)<2)return toast('Візьміть точку далі від гирла: що далі, то точніше');const d=(Math.atan2(b[1],b[0])-Math.atan2(a[1],a[0]))/RAD,la=Math.hypot(...a),lb=Math.hypot(...b);mapA=null;mode='pan';setGeo(s,{rot:(s.geo.rot||0)+d},`План повернуто на ${f(((d+540)%360)-180,1)}°`+(Math.abs(la-lb)>Math.max(5,la*.05)?`. Відстань до гирла не збігається на ${distT(Math.abs(la-lb))}: перевірте гирло`:''))}
-function mapTap(s,m){if(mode==='geow'){const q=toGeo(s.geo,m.x,m.y);mode='geor';mapA=null;setGeo(s,q,'Гирло стоїть. Тепер поверніть план за другою точкою');hint();return true}if(mode==='ph2'){phTapMap(s,m);return true}if(mode!=='geor')return false;if(!mapA){mapA=[m.x,m.y];draw();hint();pane()}else rotBy(s,mapA,[m.x,m.y]);return true}
+function mapTap(s,m){if(mode==='geow'){const q=toGeo(s.geo,m.x,m.y);mode='geor';mapA=null;setGeo(s,q,'Гирло стоїть. Тепер поверніть план');hint();return true}if(mode==='ph2'){phTapMap(s,m);return true}if(mode!=='geor')return false;if(!mapA){mapA=[m.x,m.y];draw();hint();pane()}else rotBy(s,mapA,[m.x,m.y]);return true}
 function geoDrag(st,e){const s=site(obj(oid));if(!st.g0){gKeep=0;keepGeo(s);st.g0={...s.geo}}const r=$('sp').getBoundingClientRect(),k=vb.w/r.width,q=toGeo(st.g0,-(e.clientX-st.x)*k,-(e.clientY-st.y)*k);Object.assign(s.geo,q);satDraw();drawMem()}
+/* два пальці в режимі «Рухати» крутять знімок навколо гирла; малий поворот під час зміни масштабу не рахується */
+function geoTwist(pc,a,b){const s=site(obj(oid)),A=Math.atan2(b.y-a.y,b.x-a.x)/RAD;pc.a??=A;let d=rot180(A-pc.a);if(!pc.r){if(Math.abs(d)<8)return;gKeep=0;keepGeo(s);pc.r={a:A,rot:s.geo.rot||0}}s.geo.rot=(pc.r.rot-(A-pc.r.a)+720)%360;const v=$('mpV'),i=$('mpR');if(v)v.textContent=rotT(s.geo.rot);if(i)i.value=rot180(s.geo.rot);satDraw();drawMem()}
 const geoModes=['geo','geor','geow','ph2'];
 /* картки карти: люди зверху, прив'язка — зверху, доки її немає, далі внизу */
 function memCard(s){return `${window.claude?'<div class="card"><p style="margin:0">У вікні Claude супутникові знімки й місце недоступні. Відкрийте встановлений застосунок.</p></div>':''}
@@ -1851,9 +1885,7 @@ function geoCard(s){
  const g=s.geo,c=s.prj?.geo||[],ll=q=>f(q.lat,6)+', '+f(q.lng,6),raw=q=>q.lat.toFixed(6)+', '+q.lng.toFixed(6);
  return `<div class="card" id="geoc"><h3 style="margin-bottom:6px">${g?'Прив\'язка до місцевості':'Де гирло на місцевості?'}</h3>
  ${g?`<p class="mut" style="margin:0 0 8px">Гирло: ${raw(g)} · верх плану: азимут ${f(g.rot||0,1)}°. Масштаб береться з креслення.</p>
-  <div class="row" style="gap:6px">${[['geow','Вказати гирло'],['geo','Рухати знімок'],['geor','Повернути за точкою']].map(([k,t])=>`<button class="sm" data-gm="${k}" aria-pressed="${mode===k}" style="flex:1 1 auto">${t}</button>`).join('')}</div>
-  <label style="margin-top:8px">Поворот плану, °<input type="range" id="mpR" min="0" max="360" step="0.5" value="${g.rot||0}" style="padding:0"></label><div class="row" style="gap:6px;margin-top:4px">${[-5,-1,-.2,.2,1,5].map(v=>`<button class="sm" data-rot="${v}" style="flex:1;padding:6px 2px">${v>0?'+':'−'}${String(Math.abs(v)).replace('.',',')}</button>`).join('')}</div>
-  ${mode==='geor'&&mapA?'<button class="pri" id="mpG2" style="width:100%;margin-top:8px">Я стою в цій точці (GPS)</button>':''}`
+  <button class="pri" id="gBn" style="width:100%">Виставити план на карті</button>`
  :`<p class="mut" style="margin:0 0 8px">Достатньо один раз показати, де гирло. Далі план стане на знімок у своєму масштабі.</p>`}
  ${c.length&&!g?`<p style="margin:0 0 6px">У проєкті знайдено координати. Перевірте, чи це гирло:</p>${c.map((q,i)=>`<button data-gc="${i}" style="width:100%;margin-bottom:6px;text-align:left"><b>${ll(q)}</b><span class="mut" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(q.t)}</span></button>`).join('')}`:''}
  <div class="row" style="margin-top:8px"><button id="mpG" class="${g?'':'pri'}" style="flex:1">Я стою біля гирла (GPS)</button></div><form class="row" id="mpF" style="margin-top:8px;flex-wrap:nowrap"><input id="mpI" placeholder="49.123456, 34.123456 або посилання" aria-label="Координати гирла" style="flex:1"><button style="flex:none">Взяти</button></form>
@@ -1861,14 +1893,12 @@ function geoCard(s){
  ${g?`<div class="row" style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&query=${g.lat.toFixed(6)},${g.lng.toFixed(6)}" target="_blank" rel="noopener" style="flex:1;color:inherit">Відкрити в Google Картах</a><a href="https://www.google.com/maps/dir/?api=1&destination=${g.lat.toFixed(6)},${g.lng.toFixed(6)}" target="_blank" rel="noopener" style="flex:1;color:inherit">Маршрут сюди</a></div>`:''}</div>${phTop(s)?'':phCard(s)}
  ${g?`<div class="card"><h3 style="margin-bottom:6px">Вигляд карти</h3><label>Видимість креслення<input type="range" id="mpO" min="0" max="1" step="0.05" value="${mapOp}" style="padding:0"></label><label style="display:flex;flex-direction:row;gap:10px;align-items:center;color:var(--ink);font-size:15px;margin-top:6px"><input type="checkbox" id="mPl" ${mapPl?'checked':''} style="width:24px;min-height:24px;accent-color:#ff7a1a">Показувати плити</label><p class="mut" style="margin:8px 0 0">Знімки: Esri World Imagery (Esri, Maxar, Earthstar Geographics та спільнота GIS). Дата знімка може бути давньою, зсув — до кількох метрів.</p></div>`:''}`;
 }
-const geoMode=(s,k)=>{mode=k;mapA=null;satOn=true;tools(s);draw();pane();hint();$('pw').scrollIntoView({block:'start'})};
 function bindGeo(s){
  const g=s.geo,c=s.prj?.geo||[];bindMem();$('mpB').onclick=liveSheet;$('mpO')&&($('mpO').oninput=e=>{mapOp=+e.target.value;draw()});$('mPl')&&($('mPl').onchange=e=>{mapPl=e.target.checked;draw()});
- document.querySelectorAll('[data-gm]').forEach(b=>b.onclick=()=>geoMode(s,b.dataset.gm));$('gOf')&&($('gOf').onclick=()=>geoOff(s));$('gBk')&&($('gBk').onclick=()=>geoBack(s));
- $('mpR')&&($('mpR').oninput=e=>{keepGeo(s);gKeep=1;s.geo.rot=+e.target.value%360;satDraw();drawMem()},$('mpR').onchange=()=>setGeo(s,{}));document.querySelectorAll('[data-rot]').forEach(b=>b.onclick=()=>setGeo(s,{rot:(s.geo.rot||0)+ +b.dataset.rot}));
- document.querySelectorAll('[data-gc]').forEach(b=>b.onclick=()=>{const q=c[+b.dataset.gc];setGeo(s,{lat:q.lat,lng:q.lng},'План стоїть на знімку. Перевірте місце й поворот')});
- $('mpG').onclick=()=>gpsPoint(q=>setGeo(s,{lat:q.lat,lng:q.lng},`Гирло поставлено, точність ±${f(q.acc,0)} м`));$('mpG2')&&($('mpG2').onclick=()=>gpsPoint(q=>{if(mapA)rotBy(s,mapA,toPl(s.geo,q.lat,q.lng))}));
- $('mpF').onsubmit=e=>{e.preventDefault();const q=parseLL($('mpI').value);if(!q)return toast('Не розпізнаю координати. Приклад: 49.123456, 34.123456',4500);setGeo(s,q,'План стоїть на знімку. Перевірте місце й поворот')};
+ $('gBn')&&($('gBn').onclick=()=>bindOn(s));$('gOf')&&($('gOf').onclick=()=>geoOff(s));$('gBk')&&($('gBk').onclick=()=>geoBack(s));
+ document.querySelectorAll('[data-gc]').forEach(b=>b.onclick=()=>{const q=c[+b.dataset.gc];setGeoB(s,{lat:q.lat,lng:q.lng},'План стоїть на знімку. Перевірте місце й поворот')});
+ $('mpG').onclick=()=>gpsPoint(q=>setGeoB(s,{lat:q.lat,lng:q.lng},`Гирло поставлено, точність ±${f(q.acc,0)} м`));
+ $('mpF').onsubmit=e=>{e.preventDefault();const q=parseLL($('mpI').value);if(!q)return toast('Не розпізнаю координати. Приклад: 49.123456, 34.123456',4500);setGeoB(s,q,'План стоїть на знімку. Перевірте місце й поворот')};
  bindPh(s);if(!g){geoFromPrj(s);/* координати в тексті є, прив'язки ще не було: суміщаємо самі */if(c.length&&s.prj&&!s.prj.pt&&!phBusy&&navigator.onLine&&!window.claude){s.prj.pt=1;save();setTimeout(()=>{if(oid&&site(obj(oid))===s&&!s.geo)photoFit(s,{},1)},400)}}
 }
 function mapOpen(s){satObs?.disconnect();satObs=new MutationObserver(satSync);satObs.observe($('sp'),{attributes:true,attributeFilter:['viewBox']});mapA=null;satKeep(s);LIVE.open()}
@@ -2006,8 +2036,8 @@ function lineMask(c,polys){
 const phGeo=(ph,x,y)=>{const c=Math.cos(ph.rot),n=Math.sin(ph.rot),a=(x-ph.w/2)*ph.k,b=(y-ph.h/2)*ph.k;return toGeo({lat:ph.lat,lng:ph.lng,rot:0},a*c-b*n,a*n+b*c)};
 /* поставити план за положенням на фото; без контуру — лише показати фото, гирло вкаже людина */
 function phApply(s,ph){
- s.ph=ph;phOn=true;ph.mv=1;const g0=s.geo;if(ph.at){const q=phGeo(ph,ph.at.x,ph.at.y);setGeo(s,{lat:q.lat,lng:q.lng,rot:(ph.at.rot+ph.rot)/RAD})}else{const q={lat:ph.lat,lng:ph.lng};if(!g0||Math.hypot(...toPl({...q,rot:0},g0.lat,g0.lng))>Math.hypot(ph.w,ph.h)*ph.k/2)setGeo(s,q);else ph.mv=0;if(ph.ok)mode='geow'}
- save();phFit(s);tools(s);draw();pane();hint();
+ s.ph=ph;phOn=true;ph.mv=1;const g0=s.geo;if(ph.at){const q=phGeo(ph,ph.at.x,ph.at.y);setGeo(s,{lat:q.lat,lng:q.lng,rot:(ph.at.rot+ph.rot)/RAD})}else{const q={lat:ph.lat,lng:ph.lng};if(!g0||Math.hypot(...toPl({...q,rot:0},g0.lat,g0.lng))>Math.hypot(ph.w,ph.h)*ph.k/2)setGeo(s,q);else ph.mv=0;}
+ save();phFit(s);tools(s);draw();pane();hint();if(ph.ok&&!ph.at)bindOn(s,'geow');
 }
 function phFit(s){const p=s.ph;if(!p||!s.geo)return;const Q=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]].map(v=>{const g=phGeo(p,...v);return toPl(s.geo,g.lat,g.lng)}),X=Q.map(q=>q[0]),Y=Q.map(q=>q[1]);if(!$('sp'))return;vb={x:Math.min(...X),y:Math.min(...Y),w:Math.max(...X)-Math.min(...X),h:Math.max(...Y)-Math.min(...Y)};aspect()}
 const phConf=C=>C.length>0&&C[0].q>=1.6&&(!C[1]||C[0].q/C[1].q>=1.4);
@@ -2066,7 +2096,7 @@ function phCard(s){
 function phDrop(s){const back=s.ph&&!s.ph.ok&&s.ph.mv;if(s.ph?.key)pDel(s.ph.key);delete s.ph;phC=[];mode='pan';if(back)geoBack(s);else{save();tools(s);draw();satDraw();pane()}}
 function bindPh(s){
  const on=(i,f)=>$(i)&&($(i).onclick=f);on('phx',()=>phOff&&phOff());on('phg',()=>photoFit(s,phM?.src?.p?phM.src:s.ph?.p?{p:s.ph.p}:{}));on('ph2',()=>photoPairs(s));on('phd',()=>phDrop(s));
- on('phy',()=>{s.ph.ok=1;phC=[];mode=s.ph.at?'pan':'geow';save();tools(s);pane();draw();hint();toast(s.ph.at?'Прив\'язку підтверджено':'Торкніться гирла на фотоплані',4000);if(!s.ph.at)$('pw').scrollIntoView({block:'start'})});
+ on('phy',()=>{s.ph.ok=1;phC=[];mode='pan';save();tools(s);pane();draw();hint();toast(s.ph.at?'Прив\'язку підтверджено':'Торкніться гирла на фотоплані',4000);if(!s.ph.at)bindOn(s,'geow')});
  on('phn',()=>{phI=(phI+1)%phC.length;if(s.ph.mv)s.geo=s.geo0?{...s.geo0}:null;phApply(s,{...phC[phI]})});
  on('php',()=>{const T=s.prj.tit||[];sheet(`<h3>Аркуш із фотопланом</h3><label>Аркуш<select id="phs2">${T.map((t,i)=>i?`<option value="${i}">Аркуш ${i}${t?' — '+esc(t):''}</option>`:'').join('')}</select></label><div class="row" style="margin-top:12px"><button class="pri" id="ok" style="flex:1">Сумістити</button><button id="no">Скасувати</button></div>`,()=>{const p=+$('phs2').value;setTimeout(()=>photoFit(s,{p}),0)})});
  $('phf')&&($('phf').onchange=async e=>{const fl=e.target.files[0];if(!fl)return;try{if(fl.type.startsWith('image/'))return photoFit(s,{img:await createImageBitmap(fl)});toast('Відкриваю PDF…');const doc=await openPdf(fl),q={doc,...await readPdf(doc)};if(s.prj)prjDoc={s,fl,...q};else await keepPrj(s,fl,q);phM=null;photoFit(s,{})}catch(x){console.error('PHFILE',x);toast('Не вдалося відкрити файл')}});
@@ -2589,7 +2619,7 @@ function vMore(){
  ${syncCard()}<div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">${CR?.t?'Дані є в спільній базі й на пристроях учасників.':'Дані зберігаються лише на цьому пристрої.'} Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
   <div class="row"><button id="bk" class="dark" style="flex:1">Зберегти копію</button><label style="flex:1;display:block"><span class="mut">Відновити з файлу</span><input type="file" id="bkIn" accept=".json,application/json"></label></div></div>
 
- <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 42</p>${installCard()}`;
+ <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 43</p>${installCard()}`;
  const o=S.org;
  [['o_brig','brig'],['o_vyk','vykonrob'],['o_unit','unit']].forEach(([i,k])=>$(i).oninput=e=>{o[k]=e.target.value;save();head()});
  $('o_sh').onchange=e=>{o.shiftH=num(e.target.value)||8;save()};$('o_rho').onchange=e=>{o.sandRho=num(e.target.value)||1.4;save()};
