@@ -1,4 +1,4 @@
-const C='brygadyr-v46';
+const C='brygadyr-v47';
 const T='brygadyr-tiles',TMAX=700;/* супутникові знімки, які вже дивилися: для роботи без мережі */
 const CORE=['./','./index.html','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./lib/pdf.min.js','./lib/pdf.worker.min.js','./lib/xlsx.full.min.js','./lib/html2pdf.bundle.min.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting())));

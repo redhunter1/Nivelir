@@ -1185,19 +1185,30 @@ function dayFrames(A,ins){
    const c0=p<.01&&pr.F.some(f=>f[1]>pr.l-.01),c1=q>e.l-.01&&nx.F.some(f=>f[0]<.01),x=p+(c0?ins:-ins),y=q-(c1?ins:-ins),at=t=>[e.a[0]+e.u[0]*t-e.n[0]*ins,e.a[1]+e.u[1]*t-e.n[1]*ins];if(y>x)g.segs.push([at(x),at(y)])}})});
  return [...G.values()];
 }
-/* підписи: дата й кількість; px — метрів в одиниці шрифту. Дрібні купки без підпису, якщо того дня є більша; one — лише один підпис на день, із сумою за день */
-function dayTags(G,px,fz,one){
- const big={},sum={},B=[];G.forEach(g=>{sum[g.d]=(sum[g.d]||0)+g.n;if(!big[g.d]||g.n>big[g.d].n)big[g.d]=g});
- return [...G].sort((a,b)=>b.n-a.n).map(g=>{const X=g.P.map(o=>o.cx),Y=g.P.map(o=>o.cy),mx=X.reduce((a,b)=>a+b)/X.length,my=Y.reduce((a,b)=>a+b)/Y.length,t=`${dayS(g.d)} · ${one?sum[g.d]:g.n} шт`,w=(t.length*.58+.9)*fz*px,h=1.55*fz*px;
-  if(big[g.d]!==g&&(one||g.n*12<w*h*2))return null;const o=g.P.reduce((a,b)=>Math.hypot(b.cx-mx,b.cy-my)<Math.hypot(a.cx-mx,a.cy-my)?b:a),r={d:g.d,t,x:o.cx,y:o.cy,w,h};
-  for(let k=0;k<8&&B.some(b=>Math.abs(b.x-r.x)<(b.w+r.w)/2&&Math.abs(b.y-r.y)<(b.h+r.h)/2);k++)r.y=o.cy+(k%2?-1:1)*Math.ceil((k+1)/2)*h*1.1;B.push(r);return r}).filter(Boolean);
+/* підписи: дата й кількість, цілком на плитах свого дня. px — метрів в одиниці шрифту, fz — найбільший шрифт, lo — найменший, pad — відступ від краю купки, м.
+   Не вміщається рядком — повертаємо на 90°, далі у два рядки, далі менший шрифт, наостанок сама дата. one — один підпис на день, із сумою за день.
+   Повертає [{d,n,lines,x,y,w,h,rot,fz}]; w і h — до повороту. Куди не вмістилося нічого — без lines */
+function dayTags(G,px,fz,lo,pad,one){
+ const big={},sum={};G.forEach(g=>{sum[g.d]=(sum[g.d]||0)+g.n;if(!big[g.d]||g.n>big[g.d].n)big[g.d]=g});
+ return G.filter(g=>!one||big[g.d]===g).map(g=>{
+  const V=g.P.flatMap(o=>o.P),x0=Math.min(...V.map(p=>p[0])),y0=Math.min(...V.map(p=>p[1])),bw=Math.max(...V.map(p=>p[0]))-x0,bh=Math.max(...V.map(p=>p[1]))-y0,c=Math.max(.2,Math.max(bw,bh)/240),W=Math.ceil(bw/c),H=Math.ceil(bh/c),M=new Uint8Array(W*H),I=new Uint32Array((W+1)*(H+1));
+  /* растр купки; .08 м перекриває шви між плитами */
+  for(const o of g.P){const P=o.P,X=P.map(p=>p[0]-x0),Y=P.map(p=>p[1]-y0),l=Math.hypot(P[1][0]-P[0][0],P[1][1]-P[0][1]),h=Math.hypot(P[2][0]-P[1][0],P[2][1]-P[1][1]),ux=(P[1][0]-P[0][0])/l,uy=(P[1][1]-P[0][1])/l;
+   for(let j=Math.max(0,Math.floor((Math.min(...Y)-.1)/c));j<Math.min(H,(Math.max(...Y)+.1)/c);j++)for(let i=Math.max(0,Math.floor((Math.min(...X)-.1)/c));i<Math.min(W,(Math.max(...X)+.1)/c);i++){const a=x0+(i+.5)*c-o.cx,b=y0+(j+.5)*c-o.cy;if(Math.abs(a*ux+b*uy)<=l/2+.08&&Math.abs(b*ux-a*uy)<=h/2+.08)M[j*W+i]=1}}
+  for(let j=0;j<H;j++){let t=0;for(let i=0;i<W;i++){t+=M[j*W+i];I[(j+1)*(W+1)+i+1]=I[j*(W+1)+i+1]+t}}
+  const mx=(g.P.reduce((a,o)=>a+o.cx,0)/g.P.length-x0)/c,my=(g.P.reduce((a,o)=>a+o.cy,0)/g.P.length-y0)/c;
+  const place=(w,h)=>{const a=Math.ceil((w+2*pad)/c),b=Math.ceil((h+2*pad)/c);if(a>W||b>H)return null;const X=[],Y=[],sx=Math.max(1,Math.floor((W-a)/50)),sy=Math.max(1,Math.floor((H-b)/50));for(let i=0;i<=W-a;i+=sx)X.push(i);for(let j=0;j<=H-b;j+=sy)Y.push(j);X.push(Math.max(0,Math.min(W-a,Math.round(mx-a/2))));Y.push(Math.max(0,Math.min(H-b,Math.round(my-b/2))));
+   let r=null;for(const j of Y)for(const i of X){const d=Math.hypot(i+a/2-mx,j+b/2-my);if(r&&d>=r.q)continue;if(I[(j+b)*(W+1)+i+a]-I[j*(W+1)+i+a]-I[(j+b)*(W+1)+i]+I[j*(W+1)+i]===a*b)r={q:d,x:x0+(i+a/2)*c,y:y0+(j+b/2)*c}}return r};
+  const n=one?sum[g.d]:g.n,D=dayS(g.d),N=n+' шт',go=(V,lo)=>{for(let z=fz;z>=lo*.999;z*=.93)for(const [lines,rot] of V){const w=(Math.max(...lines.map(t=>t.length))*.6+.8)*z*px,h=(lines.length*1.2+.3)*z*px,r=place(rot?h:w,rot?w:h);if(r)return {d:g.d,n,lines,x:r.x,y:r.y,w,h,rot,fz:z}}return null},A=[D+' · '+N],B=[D,N];
+  return go([[A,0],[A,1],[B,0],[B,1]],lo)||go([[[D],0],[[D],1]],lo*.75)||{d:g.d,n};
+ });
 }
 const dayItems=(s,L,raw)=>slabs(s).filter(x=>x.laid?.d&&(raw?x.L===L:inLay(s,x,L))).map(x=>({d:x.laid.d,P:corners(raw?x:toPlan(s,x))}));
 /* рамки поверх плит на плані; px — метрів у пікселі */
 function daySvg(s,A,px){
  if(!A.length||!dayOn)return '';const far=px>.2,fz=far?9.5:12,lw=far?[3.6,2.2]:[6,3.5],col=dayCol(s),G=dayFrames(A,Math.min(.45,Math.max(.06,(far?1.2:2.2)*px))),D={},p=v=>+v.toFixed(3);G.forEach(g=>(D[g.d]??=[]).push(...g.segs));
  return '<g class="days" pointer-events="none">'+Object.entries(D).map(([d,S])=>{const q=S.map(([a,b])=>`M${p(a[0])} ${p(a[1])}L${p(b[0])} ${p(b[1])}`).join('');return `<path d="${q}" fill="none" stroke="#fff" stroke-width="${lw[0]}" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path data-day="${d}" d="${q}" fill="none" stroke="${col(d)}" stroke-width="${lw[1]}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`}).join('')
-  +dayTags(G,px,fz,far).map(r=>`<rect x="${p(r.x-r.w/2)}" y="${p(r.y-r.h/2)}" width="${p(r.w)}" height="${p(r.h)}" rx="${p(4*px)}" fill="${col(r.d)}" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"/><text x="${p(r.x)}" y="${p(r.y)}" font-size="${p(fz*px)}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="${dayTxt(col(r.d))}">${r.t}</text>`).join('')+'</g>';
+  +dayTags(G,px,fz,8,(far?2.6:5.5)*px,far).filter(r=>r.lines).map(r=>`<g data-tag="${r.d}" transform="translate(${p(r.x)} ${p(r.y)})${r.rot?' rotate(-90)':''}"><rect x="${p(-r.w/2)}" y="${p(-r.h/2)}" width="${p(r.w)}" height="${p(r.h)}" rx="${p(3*px)}" fill="${col(r.d)}" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"/>${r.lines.map((t,i)=>`<text y="${p((i-(r.lines.length-1)/2)*1.2*r.fz*px)}" font-size="${p(r.fz*px)}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="${dayTxt(col(r.d))}">${t}</text>`).join('')}</g>`).join('')+'</g>';
 }
 /* картка «скільки за який день», новіші зверху */
 function dayCard(s){
@@ -2192,10 +2203,12 @@ async function planPage(o,s,L,opt){
  PP.forEach(P=>poly(P,'#1f8a4f',.05,'#1f8a4f',.4));
  const u=fOri(s),xf=tplXf(u.k||0,u.m||0),run=(R,loc)=>R.forEach(([x,y,w])=>{const P=[[x,y],[x+w,y],[x+w,y+RC],[x,y+RC]].map(p=>{if(!loc)return p;const q=xf([0,...p,0]);return [q.x,q.y]});poly(P,'#c4320a',.4)});
  const G=L?[]:[gapsTop(s).mono],G1=L||merged(s)?gapsTop(s,L||1).mono:null;G.forEach(q=>run(q.runs));if(G1)run(G1.runs,1);const mono=(G[0]?.area||0)+(G1?.area||0);
- let days=[];const small=(fs)=>fs*.35;/* шрифт номера плити, мм */
+ let days=[],dayLg=[];const small=(fs)=>fs*.35;/* шрифт номера плити, мм */
  A.forEach((x,i)=>{const q=toPlan(s,x),P=corners(q),T=PL[x.t],ld=opt.laid&&x.laid;poly(P,ld?'#ff7a1a':x.t==='PAG'?'#2fb36a':'#4fb3e8',ld?.65:.35,'#10223a',Math.min(.28,Math.max(.09,T.B*m*.05)));
   if(L){const z0=Math.min(4,T.B*m*.55);if(z0>1){const [a,b]=at([q.cx,q.cy]);g.textBaseline='middle';text(String(i+1),a,b+small(z0),z0,'center',500)}}});
- if(opt.days){const D=dayItems(s,L),col=dayCol(s),px=1/m,G=dayFrames(D,Math.min(.45,.4*px)),ln=(S,c,w)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();for(const [a,b] of S){g.moveTo(...at(a));g.lineTo(...at(b))}g.stroke();g.lineCap='butt'};G.forEach(q=>{ln(q.segs,'#fff',1.1);ln(q.segs,col(q.d),.65)});days=dayTags(G,px,2.8).map(r=>()=>{const [x,y]=at([r.x,r.y]),w=r.w*m,h=r.h*m;g.fillStyle=col(r.d);g.strokeStyle='#fff';g.lineWidth=.3;g.fillRect(x-w/2,y-h/2,w,h);g.strokeRect(x-w/2,y-h/2,w,h);text(r.t,x,y+1,2.8,'center',700,dayTxt(col(r.d)))})}
+ if(opt.days){const D=dayItems(s,L),col=dayCol(s),px=1/m,G=dayFrames(D,Math.min(.45,.4*px)),ln=(S,c,w)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();for(const [a,b] of S){g.moveTo(...at(a));g.lineTo(...at(b))}g.stroke();g.lineCap='butt'};G.forEach(q=>{ln(q.segs,'#fff',1.1);ln(q.segs,col(q.d),.65)});const T=dayTags(G,px,3,1.7,Math.min(.45,.4*px)+.45*px),ok={};T.forEach(r=>{if(r.lines&&(r.lines.length>1||r.lines[0].includes('шт')))ok[r.d]=1});/* дні, чий підпис на плиті не вмістився, — у легенду */
+  dayLg=[...new Set(D.map(x=>x.d))].sort().filter(d=>!ok[d]).map(d=>[col(d),1,`${dayS(d)}: ${D.filter(x=>x.d===d).length} шт`]);
+  days=T.filter(r=>r.lines).map(r=>()=>{const w=r.w*m,h=r.h*m;g.save();g.translate(...at([r.x,r.y]));if(r.rot)g.rotate(-Math.PI/2);g.fillStyle=col(r.d);g.strokeStyle='#fff';g.lineWidth=.25;g.fillRect(-w/2,-h/2,w,h);g.strokeRect(-w/2,-h/2,w,h);r.lines.forEach((t,i)=>text(t,0,(i-(r.lines.length-1)/2)*1.2*r.fz+r.fz*.36,r.fz,'center',700,dayTxt(col(r.d))));g.restore()})}
  cuts(s).filter(q=>L?q.kind==='shaft':q.kind!=='base'&&!q.bx).forEach(q=>poly(rectPoly(q),'#6b4fc0',.3,'#6b4fc0',.3));
  if(!L){const B=baseCut(s);if(B)poly(rectPoly(B),null,0,'#10223a',.35,[2,1.2])}
  {const [a,b]=at([0,0]);g.fillStyle='#ff7a1a';g.beginPath();g.arc(a,b,.9,0,7);g.fill();g.strokeStyle='#10223a';g.lineWidth=.2;g.stroke()}
@@ -2208,7 +2221,7 @@ async function planPage(o,s,L,opt){
  const F=H-FT,cnt=t=>{const B=A.filter(x=>x.t===t),n=B.filter(x=>x.laid).length;return [B.length,n]},LG=[];g.strokeStyle='#10223a';g.lineWidth=.3;g.beginPath();g.moveTo(M,F+1);g.lineTo(W-M,F+1);g.stroke();
  for(const [t,n,col] of [['PAG',L?fPN(z)+' (6×2)':'6×2 (ПАГ)','#2fb36a'],['PD','3×1,5 (ПД)','#4fb3e8']]){const [a,l]=cnt(t);if(a)LG.push([col,.45,`${n}: ${a} шт${opt.laid&&l?`, покладено ${l}`:''}`])}
  if(opt.laid&&A.some(x=>x.laid))LG.push(['#ff7a1a',.65,opt.days?'покладено, рамка — один день':'покладено']);if(mono>=.05)LG.push(['#c4320a',.4,`моноліт ${f(mono,1)} м²${monoSand(s)?', засипати піском':''}`]);if(cuts(s).some(q=>q.kind==='shaft'))LG.push(['#6b4fc0',.3,L||!cuts(s).some(q=>q.kind!=='shaft'&&q.kind!=='base'&&!q.bx)?'шахта':'шахта, жолоби']);
- let lx=M,ly=F+6.5;for(const [col,al,t] of LG){g.font='400 3.3px Inter, Arial, sans-serif';const w=g.measureText(t).width+11;if(lx+w>W-M){lx=M;ly+=5}g.globalAlpha=al;g.fillStyle=col;g.fillRect(lx,ly-2.8,4.5,3.2);g.globalAlpha=1;g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(lx,ly-2.8,4.5,3.2);text(t,lx+6,ly,3.3);lx+=w}
+ LG.push(...dayLg);let lx=M,ly=F+6.5;for(const [col,al,t] of LG){g.font='400 3.3px Inter, Arial, sans-serif';const w=g.measureText(t).width+11;if(lx+w>W-M){lx=M;ly+=5}g.globalAlpha=al;g.fillStyle=col;g.fillRect(lx,ly-2.8,4.5,3.2);g.globalAlpha=1;g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(lx,ly-2.8,4.5,3.2);text(t,lx+6,ly,3.3);lx+=w}
  {const R=sandParts(s),Q=R.filter(r=>r.L===L),t=sandLine(s,Q),all=!L&&z?sandSum(s,R):null;if(Q.length)text(fitS((L?B0(Q)?'Пісок під цей шар':'Пісок у цей шар':z?'Пісок на майданчик без основи':'Пісок')+': '+t+(all?`. Разом з основою ${f(all.q,1)} м³, ${f(all.m,1)} т`:''),W-2*M),M,F+17,g.fs,'left',600)}
  const yb=H-6,bar=[1,2,5,10,20,50].filter(v=>v*m<=45).pop()||1;for(let i=0;i<4;i++){g.fillStyle=i%2?'#fff':'#10223a';g.fillRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5);g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5)}text(bar+' м',M+bar*m+1.5,yb,3.2);
  text(`Бригадир ${org.brig||''} ____________     Виконроб ${org.vykonrob||''} ____________`,W-M,yb,3.3,'right');
@@ -2712,7 +2725,7 @@ function vMore(){
  ${syncCard()}<div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">${CR?.t?'Дані є в спільній базі й на пристроях учасників.':'Дані зберігаються лише на цьому пристрої.'} Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
   <div class="row"><button id="bk" class="dark" style="flex:1">Зберегти копію</button><label style="flex:1;display:block"><span class="mut">Відновити з файлу</span><input type="file" id="bkIn" accept=".json,application/json"></label></div></div>
 
- <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 46</p>${installCard()}`;
+ <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 47</p>${installCard()}`;
  const o=S.org;
  [['o_brig','brig'],['o_vyk','vykonrob'],['o_unit','unit']].forEach(([i,k])=>$(i).oninput=e=>{o[k]=e.target.value;save();head()});
  $('o_sh').onchange=e=>{o.shiftH=num(e.target.value)||8;save()};$('o_rho').onchange=e=>{o.sandRho=num(e.target.value)||1.4;save()};
