@@ -799,6 +799,10 @@ const fZone=s=>s.zones.find(z=>z.found&&z.layers);
 /* Верхній шар основи ZJ і майданчик — одна поверхня на 0,000: плити обох видно, рухаються й перевіряються разом */
 const baseCut=s=>cuts(s).find(c=>c.kind==='base');
 const merged=s=>!!(baseCut(s)&&fZone(s));
+/* фундамент — плити нижче відмітки 0,000, тобто всі шари під верхнім. Щойно покладено хоч одну плиту на 0,000, фундамент вважається покладеним */
+const isFnd=x=>(x.L||0)>1,laidFn=s=>{const on=slabs(s).some(x=>x.laid&&!isFnd(x));return x=>!!x.laid||on&&isFnd(x)};
+/* {n, l, fn, fl}: усього плит і покладено, з них фундамент */
+const slabSum=s=>{const A=slabs(s),q=laidFn(s),F=A.filter(isFnd);return {n:A.length,l:A.filter(q).length,fn:F.length,fl:F.filter(q).length}};
 const inLay=(s,x,L)=>L===0&&x.L===1&&merged(s)||(x.L||0)===L;
 const lvlAt=(s,q)=>{if(curL)return curL;return merged(s)&&cuts(s).some(c=>(c.kind==='base'||c.bx)&&q.cx>c.x&&q.cx<c.x+c.w&&q.cy>c.y&&q.cy<c.y+c.h)?1:0};
 /* правка шару основи з картки: верхній шар ZJ правиться разом з майданчиком */
@@ -816,8 +820,8 @@ function setLayer(L){
 }
 function zoomLay(s,L){{const P=layPolys(s,L).flat(),X=P.map(p=>p[0]),Y=P.map(p=>p[1]),x=Math.min(...X),y=Math.min(...Y),w=Math.max(...X)-x,h=Math.max(...Y)-y,r=$('sp').getBoundingClientRect(),W=Math.max(120,r.width-190),H=Math.max(120,r.height-150),k=Math.max(w/W,h/H);vb={x:x-102*k,y:y-(r.height*k-h)/2,w:r.width*k,h:r.height*k}}draw()}
 function lays(s){
- const t=$('lays');if(!t)return;const z=fZone(s);if(!z){curL=0;t.innerHTML='';return}const mg=merged(s);if(curL>z.layers.length||mg&&curL===1)curL=0;const n=z.layers.length,A=slabs(s);
- const c=L=>{const B=A.filter(x=>inLay(s,x,L));return B.filter(x=>x.laid).length+' / '+B.length};
+ const t=$('lays');if(!t)return;const z=fZone(s);if(!z){curL=0;t.innerHTML='';return}const mg=merged(s);if(curL>z.layers.length||mg&&curL===1)curL=0;const n=z.layers.length,A=slabs(s),ql=laidFn(s);
+ const c=L=>{const B=A.filter(x=>inLay(s,x,L));return B.filter(ql).length+' / '+B.length};
  t.innerHTML=`<button data-ly="0" aria-pressed="${!curL}">${mg?`Майданчик і шар ${n}`:'Майданчик'}<span>${c(0)}</span></button>`+z.layers.map((_,i)=>mg&&!i?'':`<button data-ly="${i+1}" aria-pressed="${curL===i+1}">Шар ${n-i}${i===0?' верх':i===n-1?' низ':''}<span>${c(i+1)}</span></button>`).join('');
  t.querySelectorAll('[data-ly]').forEach(b=>b.onclick=()=>setLayer(+b.dataset.ly));
 }
@@ -2190,9 +2194,9 @@ const loadImg=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onlo
 const blobUrl=async k=>{const b=k&&await pGet(k);return b?URL.createObjectURL(b):''};
 /* L: 0 — майданчик (у ZJ разом із верхнім шаром), 1…n — шари основи згори вниз */
 async function planPage(o,s,L,opt){
- const z=fZone(s),A=slabs(s).filter(x=>L?x.L===L:inLay(s,x,0)),Z=s.zones.filter(q=>!q.found),PP=L?layPolys(s,L):Z.map(zPoly),pts=PP.concat(A.map(x=>corners(toPlan(s,x)))).flat();if(!pts.length)return null;
+ const z=fZone(s),A=slabs(s).filter(x=>L?x.L===L:inLay(s,x,0)),Z=s.zones.filter(q=>!q.found),ql=laidFn(s),PP=L?layPolys(s,L):Z.map(zPoly),pts=PP.concat(A.map(x=>corners(toPlan(s,x)))).flat();if(!pts.length)return null;
  const X=pts.map(p=>p[0]),Y=pts.map(p=>p[1]),bx={x:Math.min(...X),y:Math.min(...Y)};bx.w=Math.max(...X)-bx.x;bx.h=Math.max(...Y)-bx.y;
- const [pw,ph,k]=PFM[opt.fmt],HD=17,FT=29,M=10,fitN=(w,h)=>{const need=Math.max((bx.w+4)*1000/(w-2*M),(bx.h+4)*1000/(h-HD-FT-M));return PSC.find(n=>n>=need)||Math.ceil(need/1000)*1000},nl=fitN(pw,ph),np=fitN(ph,pw),[W,H,N]=np<nl?[ph,pw,np]:[pw,ph,nl];
+ const [pw,ph,k]=PFM[opt.fmt],HD=17,FT=L?29:34,M=10,fitN=(w,h)=>{const need=Math.max((bx.w+4)*1000/(w-2*M),(bx.h+4)*1000/(h-HD-FT-M));return PSC.find(n=>n>=need)||Math.ceil(need/1000)*1000},nl=fitN(pw,ph),np=fitN(ph,pw),[W,H,N]=np<nl?[ph,pw,np]:[pw,ph,nl];
  const c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(k,k);/* далі — міліметри аркуша */
  const m=1000/N,ox=W/2-(bx.x+bx.w/2)*m,oy=HD+(H-HD-FT)/2-(bx.y+bx.h/2)*m,at=p=>[ox+p[0]*m,oy+p[1]*m],path=P=>{g.beginPath();P.forEach((p,i)=>{const q=at(p);i?g.lineTo(...q):g.moveTo(...q)});g.closePath()};
  const poly=(P,fill,al,st,lw,dash)=>{path(P);if(fill){g.globalAlpha=al;g.fillStyle=fill;g.fill();g.globalAlpha=1}if(st){g.strokeStyle=st;g.lineWidth=lw;g.setLineDash(dash||[]);g.stroke();g.setLineDash([])}};
@@ -2204,7 +2208,7 @@ async function planPage(o,s,L,opt){
  const u=fOri(s),xf=tplXf(u.k||0,u.m||0),run=(R,loc)=>R.forEach(([x,y,w])=>{const P=[[x,y],[x+w,y],[x+w,y+RC],[x,y+RC]].map(p=>{if(!loc)return p;const q=xf([0,...p,0]);return [q.x,q.y]});poly(P,'#c4320a',.4)});
  const G=L?[]:[gapsTop(s).mono],G1=L||merged(s)?gapsTop(s,L||1).mono:null;G.forEach(q=>run(q.runs));if(G1)run(G1.runs,1);const mono=(G[0]?.area||0)+(G1?.area||0);
  let days=[],dayLg=[];const small=(fs)=>fs*.35;/* шрифт номера плити, мм */
- A.forEach((x,i)=>{const q=toPlan(s,x),P=corners(q),T=PL[x.t],ld=opt.laid&&x.laid;poly(P,ld?'#ff7a1a':x.t==='PAG'?'#2fb36a':'#4fb3e8',ld?.65:.35,'#10223a',Math.min(.28,Math.max(.09,T.B*m*.05)));
+ A.forEach((x,i)=>{const q=toPlan(s,x),P=corners(q),T=PL[x.t],ld=opt.laid&&ql(x);poly(P,ld?'#ff7a1a':x.t==='PAG'?'#2fb36a':'#4fb3e8',ld?.65:.35,'#10223a',Math.min(.28,Math.max(.09,T.B*m*.05)));
   if(L){const z0=Math.min(4,T.B*m*.55);if(z0>1){const [a,b]=at([q.cx,q.cy]);g.textBaseline='middle';text(String(i+1),a,b+small(z0),z0,'center',500)}}});
  if(opt.days){const D=dayItems(s,L),col=dayCol(s),px=1/m,G=dayFrames(D,Math.min(.45,.4*px)),ln=(S,c,w)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();for(const [a,b] of S){g.moveTo(...at(a));g.lineTo(...at(b))}g.stroke();g.lineCap='butt'};G.forEach(q=>{ln(q.segs,'#fff',1.1);ln(q.segs,col(q.d),.65)});const T=dayTags(G,px,3,1.7,Math.min(.45,.4*px)+.45*px),ok={};T.forEach(r=>{if(r.lines&&(r.lines.length>1||r.lines[0].includes('шт')))ok[r.d]=1});/* дні, чий підпис на плиті не вмістився, — у легенду */
   dayLg=[...new Set(D.map(x=>x.d))].sort().filter(d=>!ok[d]).map(d=>[col(d),1,`${dayS(d)}: ${D.filter(x=>x.d===d).length} шт`]);
@@ -2218,11 +2222,14 @@ async function planPage(o,s,L,opt){
  /* заголовок і підпис */
  const lb=L&&layerLabel(z,L-1),ttl=L?`Основа під верстат. Шар ${lb.no}: низ ${f(lb.bot,3,1)}, верх ${f(lb.top,3,1)}`:'Розкладка плит майданчика'+(merged(s)?` і шару ${z.layers.length} основи (0,000)`:''),org=getS().org,fitT=(t,w,sz,wt)=>{g.font=`${wt} ${sz}px Inter, Arial, sans-serif`;while(t.length>4&&g.measureText(t).width>w)t=t.slice(0,-2).trimEnd()+'…';return t},fitS=(t,w)=>{g.fs=3.5;while(g.fs>2){g.font=`600 ${g.fs}px Inter, Arial, sans-serif`;if(g.measureText(t).width<=w)break;g.fs-=.1}return t};
  text(fitT(o.name,W-2*M-32,5.4,700),M,8.5,5.4,'left',700);text(fitT(ttl,W-2*M-32,3.8,500),M,14,3.8,'left',500);text(today().split('-').reverse().join('.'),W-M,8.5,3.6,'right');text('М 1:'+N,W-M,14,4,'right',700);
- const F=H-FT,cnt=t=>{const B=A.filter(x=>x.t===t),n=B.filter(x=>x.laid).length;return [B.length,n]},LG=[];g.strokeStyle='#10223a';g.lineWidth=.3;g.beginPath();g.moveTo(M,F+1);g.lineTo(W-M,F+1);g.stroke();
- for(const [t,n,col] of [['PAG',L?fPN(z)+' (6×2)':'6×2 (ПАГ)','#2fb36a'],['PD','3×1,5 (ПД)','#4fb3e8']]){const [a,l]=cnt(t);if(a)LG.push([col,.45,`${n}: ${a} шт${opt.laid&&l?`, покладено ${l}`:''}`])}
- if(opt.laid&&A.some(x=>x.laid))LG.push(['#ff7a1a',.65,opt.days?'покладено, рамка — один день':'покладено']);if(mono>=.05)LG.push(['#c4320a',.4,`моноліт ${f(mono,1)} м²${monoSand(s)?', засипати піском':''}`]);if(cuts(s).some(q=>q.kind==='shaft'))LG.push(['#6b4fc0',.3,L||!cuts(s).some(q=>q.kind!=='shaft'&&q.kind!=='base'&&!q.bx)?'шахта':'шахта, жолоби']);
- LG.push(...dayLg);let lx=M,ly=F+6.5;for(const [col,al,t] of LG){g.font='400 3.3px Inter, Arial, sans-serif';const w=g.measureText(t).width+11;if(lx+w>W-M){lx=M;ly+=5}g.globalAlpha=al;g.fillStyle=col;g.fillRect(lx,ly-2.8,4.5,3.2);g.globalAlpha=1;g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(lx,ly-2.8,4.5,3.2);text(t,lx+6,ly,3.3);lx+=w}
- {const R=sandParts(s),Q=R.filter(r=>r.L===L),t=sandLine(s,Q),all=!L&&z?sandSum(s,R):null;if(Q.length)text(fitS((L?B0(Q)?'Пісок під цей шар':'Пісок у цей шар':z?'Пісок на майданчик без основи':'Пісок')+': '+t+(all?`. Разом з основою ${f(all.q,1)} м³, ${f(all.m,1)} т`:''),W-2*M),M,F+17,g.fs,'left',600)}
+ const F=H-FT,p18=z&&fPN(z)==='ПАГ-18',/* на плані майданчика — усі плити об'єкта разом із фундаментом, на аркуші шару — лише його */AA=L?A:slabs(s),cnt=t=>{const B=AA.filter(x=>(x.t==='PAG'&&x.L&&p18?'P18':x.t)===t);return [B.length,B.filter(ql).length]},LG=[];g.strokeStyle='#10223a';g.lineWidth=.3;g.beginPath();g.moveTo(M,F+1);g.lineTo(W-M,F+1);g.stroke();
+ for(const [t,n,col] of [['PAG','6×2 (ПАГ)','#2fb36a'],['P18','ПАГ-18 (6×2)','#2fb36a'],['PD','3×1,5 (ПД)','#4fb3e8']]){const [a,l]=cnt(t);if(a)LG.push([col,.45,`${n}: ${a} шт${opt.laid&&l?`, покладено ${l}`:''}`])}
+ if(opt.laid&&A.some(ql))LG.push(['#ff7a1a',.65,opt.days?'покладено, рамка — один день':'покладено']);if(mono>=.05)LG.push(['#c4320a',.4,`моноліт ${f(mono,1)} м²${monoSand(s)?', засипати піском':''}`]);if(cuts(s).some(q=>q.kind==='shaft'))LG.push(['#6b4fc0',.3,L||!cuts(s).some(q=>q.kind!=='shaft'&&q.kind!=='base'&&!q.bx)?'шахта':'шахта, жолоби']);
+ LG.push(...dayLg);if(!L){const q=slabSum(s),ld=(a,b)=>opt.laid?`${a} шт, покладено ${b}`:`${a} шт`;text(fitS(`Усього плит: ${ld(q.n,q.l)}`+(q.fn?`. З них фундамент (нижче 0,000): ${ld(q.fn,q.fl)}`:''),W-2*M),M,F+6.5,g.fs,'left',700)}
+ /* легенда — не більше двох рядків */
+ const LY=F+(L?6.5:12);let fz=3.3;for(;fz>2;fz-=.1){g.font=`400 ${fz}px Inter, Arial, sans-serif`;let x=M,r=1;for(const q of LG){const w=g.measureText(q[2]).width+11;if(x+w>W-M){x=M;r++}x+=w}if(r<3)break}
+ let lx=M,ly=LY;for(const [col,al,t] of LG){g.font=`400 ${fz}px Inter, Arial, sans-serif`;const w=g.measureText(t).width+11;if(lx+w>W-M){lx=M;ly+=5}g.globalAlpha=al;g.fillStyle=col;g.fillRect(lx,ly-2.8,4.5,3.2);g.globalAlpha=1;g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(lx,ly-2.8,4.5,3.2);text(t,lx+6,ly,fz);lx+=w}
+ {const R=sandParts(s),Q=R.filter(r=>r.L===L),t=sandLine(s,Q),all=!L&&z?sandSum(s,R):null;if(Q.length)text(fitS((L?B0(Q)?'Пісок під цей шар':'Пісок у цей шар':z?'Пісок на майданчик без основи':'Пісок')+': '+t+(all?`. Разом з основою ${f(all.q,1)} м³, ${f(all.m,1)} т`:''),W-2*M),M,F+(L?17:22),g.fs,'left',600)}
  const yb=H-6,bar=[1,2,5,10,20,50].filter(v=>v*m<=45).pop()||1;for(let i=0;i<4;i++){g.fillStyle=i%2?'#fff':'#10223a';g.fillRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5);g.strokeStyle='#10223a';g.lineWidth=.15;g.strokeRect(M+i*bar*m/4,yb-1.5,bar*m/4,1.5)}text(bar+' м',M+bar*m+1.5,yb,3.2);
  text(`Бригадир ${org.brig||''} ____________     Виконроб ${org.vykonrob||''} ____________`,W-M,yb,3.3,'right');
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9)),pg={blob,w:c.width,h:c.height,W,H,N,L,n:A.length};c.width=c.height=0;return pg;
@@ -2279,7 +2286,7 @@ function printSheet(o,s){
 function pPlates(o,s){
  cuts(s);const all=slabs(s);lays(s);
  if(!all.length&&s.zones.length&&!s.autoDone){s.autoDone=1;autoAll(s);save();draw()}
- const cnt=(t,L)=>{const A=slabs(s).filter(x=>x.t===t&&(L==null||(x.L||0)===L));return {all:A.length,laid:A.filter(x=>x.laid).length,nw:A.filter(x=>x.laid&&!x.laid.s).length}};
+ const ql=laidFn(s),SM=slabSum(s),cnt=(t,L)=>{const A=slabs(s).filter(x=>x.t===t&&(L==null||(x.L||0)===L));return {all:A.length,laid:A.filter(ql).length,nw:A.filter(x=>x.laid&&!x.laid.s).length}};
  const pd=cnt('PD'),pag=cnt('PAG'),GT=gapsTop(s),M=GT.mono,Fr=GT.open,BAD=clashes(s),MP=monoParts(s),monoA=MP.reduce((a,m)=>a+m.a,0),monoV=MP.reduce((a,m)=>a+m.a*m.h,0);
  const sel=slabs(s).find(x=>x.id===selId);
  const KIND={MIX:'6×2, залишки 3×1,5',PAG:'Лише 6×2 (ПАГ)',PD:'Лише 3×1,5 (ПД)'},ZK=[...new Set(s.zones.filter(z=>!z.found).map(z=>z.kind||z.type||'PD'))];
@@ -2287,6 +2294,7 @@ function pPlates(o,s){
  const rig=RIGS[o.rig];
  $('pane').innerHTML=layerSheetCard(s)+`<div class="card"><h3>Розкладка плит</h3>
   <div class="res"><div><b>${pag.laid} / ${pag.all}</b><span>ПАГ (6×2) покладено</span></div><div><b>${pd.laid} / ${pd.all}</b><span>ПД 2-9,5 (3×1,5) покладено</span></div><div><b style="color:var(--bad)">${f(monoA,1)} м²</b><span>монолітні ділянки · ${f(monoV,1)} м³ ${monoSand(s)?'піску':'бетону'}</span></div><div><b class="target">${pd.nw+pag.nw}</b><span>відмічено, ще не в зміні</span></div></div>
+  ${SM.fn?`<p style="margin:0 0 10px"><b>Усього плит: ${SM.n}, покладено ${SM.l}.</b> З них фундамент (нижче 0,000): ${SM.fn}, покладено ${SM.fl}.</p>`:''}
   ${BAD.length?`<div style="border:1px solid var(--bad);border-radius:10px;padding:10px;margin:0 0 10px"><b style="color:var(--bad)">Накладаються плити: ${BAD.length}</b><p class="mut" style="margin:4px 0 8px">Вони лежать на основі, шахті, жолобі або на інших плитах. На плані обведені червоним.</p>${BAD.some(x=>!x.laid?.s)?'<button class="sm" id="fixb">Прибрати зайві</button>':'<span class="mut">Вони вже записані в зміну: видаліть запис у зміні, тоді їх можна прибрати.</span>'}</div>`:''}
   ${ZK.length?`<div style="font-weight:600;margin:0 0 6px">Чим заповнювати</div><div class="kinds" role="group" aria-label="Якими плитами заповнювати">${[['MIX','6×2 + 3×1,5','найменше моноліту'],['PAG','Лише 6×2','шістірка'],['PD','Лише 3×1,5','трійка']].map(([k,t,d])=>`<button data-kall="${k}" aria-pressed="${ZK.length===1&&ZK[0]===k}">${t}<span>${d}</span></button>`).join('')}</div>${ZK.length>1?'<p class="mut" style="margin:0 0 8px">Зараз на ділянках різні плити, див. картку «Ділянки».</p>':''}`:''}
   <p class="mut" style="margin:0">Синє — ПД, зелене — ПАГ, помаранчеве — відмічене сьогодні, темно-зелене — записане в зміну, рамка з датою — покладене за один день, червоне — моноліт (обгороджене плитами місце, куди плита не влазить; відкриті краї не рахуються),${Fr.area>=1?` сіре — без плит, не моноліт (${f(Fr.area,0)} м²),`:''} фіолетове — шахта й жолоби.${(()=>{const t=slabs(s).filter(x=>x.tooth&&!x.L).length;return t?` Виступають за контур, щоб не лишати моноліту: ${t} шт (за прямий край — до 1 м, за скошений — на скільки треба).`:''})()}${(n=>n?` Товстий пунктир — покладено примусово, поза межами креслення: ${n} шт.`:'')(slabs(s).filter(x=>x.force).length)}</p>
@@ -2725,7 +2733,7 @@ function vMore(){
  ${syncCard()}<div class="card"><h3 style="margin-bottom:6px">Резервна копія</h3><p class="mut" style="margin:0 0 10px">${CR?.t?'Дані є в спільній базі й на пристроях учасників.':'Дані зберігаються лише на цьому пристрої.'} Раз на тиждень зберігайте копію файлом, щоб не втратити журнал. Фото й плани входять у копію.${S.bk?' Остання копія: '+dmy(S.bk)+'.':' Копій ще не було.'}</p>
   <div class="row"><button id="bk" class="dark" style="flex:1">Зберегти копію</button><label style="flex:1;display:block"><span class="mut">Відновити з файлу</span><input type="file" id="bkIn" accept=".json,application/json"></label></div></div>
 
- <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 47</p>${installCard()}`;
+ <p class="mut" style="text-align:center;margin:0 0 12px" id="ver">Версія 48</p>${installCard()}`;
  const o=S.org;
  [['o_brig','brig'],['o_vyk','vykonrob'],['o_unit','unit']].forEach(([i,k])=>$(i).oninput=e=>{o[k]=e.target.value;save();head()});
  $('o_sh').onchange=e=>{o.shiftH=num(e.target.value)||8;save()};$('o_rho').onchange=e=>{o.sandRho=num(e.target.value)||1.4;save()};
